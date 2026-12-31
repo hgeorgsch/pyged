@@ -129,7 +129,7 @@ def line_citations(line):
                 out.append(v + (f", {page}" if page else ""))
         else:
             out.append(v)
-    return (" [" + "; ".join(out) + "]") if out else ""
+    return (" — " + "; ".join(out)) if out else ""
 
 
 # ------------------------------------------------------------------ pages
