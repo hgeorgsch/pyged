@@ -22,6 +22,7 @@ import re
 import sys
 
 from .gedcom import Gedcom
+from .gedcom import yamlged
 from .gedcom.records import Individual, Family, Source, Note
 
 
@@ -132,6 +133,39 @@ def line_citations(line):
     return (" — " + "; ".join(out)) if out else ""
 
 
+# ------------------------------------------------- gedcom front matter
+
+def fm_block(rec):
+    """Front matter lines replicating the full GEDCOM record."""
+    rtype, root_value, children = rec
+    out = []
+    if root_value:
+        yamlged.dump_value(root_value, 0, out)
+    out.append(f"type: {rtype}")
+    out.append("record:")
+    yamlged.dump_seq(children, 2, out)
+    return out
+
+
+def record_page(xref, rec, label):
+    """Minimal page for record types without a narrative rendering."""
+    rtype, root_value, children = rec
+    fm = ["---", f"xref: {pref(xref)}", f"type: {rtype}"]
+    if root_value:
+        yamlged.dump_value(root_value, 0, fm)
+    fm.append("record:")
+    yamlged.dump_seq(children, 2, fm)
+    fm.append("---")
+    body = [f"# {label} {pref(xref)} <!-- {pref(xref)} -->", ""]
+    if root_value:
+        body += [root_value.rstrip("\n"), ""]
+    for tag, val, kids in children:
+        if val:
+            body.append(f"- **{tag}:** " + val.split("\n")[0])
+    body.append("")
+    return "\n".join(fm + body).rstrip() + "\n"
+
+
 # ------------------------------------------------------------------ pages
 
 EVENT_LABELS = {
@@ -175,23 +209,25 @@ def notes_block(rec, seen_notes):
     return lines
 
 
-def person_page(g, ind, all_fams):
+def person_page(g, ind, yrec):
     """Render one person page; return markdown text."""
     x = ind.xref()
     seen_notes = set()
     out = []
     first, last = ind.name()
     out.append("---")
-    out.append(f'title: "{person_name(ind)}{life_years(ind)}"')
+    out.append("title: " + yamlged.scalar(person_name(ind)
+                                         + life_years(ind)))
     out.append(f"xref: {pref(x)}")
     if first:
-        out.append(f'given: "{first}"')
+        out.append("given: " + yamlged.scalar(first))
     if last:
-        out.append(f'surname: "{last}"')
+        out.append("surname: " + yamlged.scalar(last))
     if ind.birth_year():
         out.append(f"birth: {ind.birth_year()}")
     if ind.death_year():
         out.append(f"death: {ind.death_year()}")
+    out.extend(fm_block(yrec))
     out.append("---")
     out.append("")
     out.append(f"# {person_name(ind)}{life_years(ind)} <!-- {pref(x)} -->")
@@ -316,7 +352,7 @@ FAM_EVENT_LABELS = {"MARR": "Gift", "ENGA": "Forlova", "DIV": "Skilt",
                     "DIVF": "Søksmål om skilsmisse", "ANUL": "Annullert"}
 
 
-def family_page(g, fam):
+def family_page(g, fam, yrec):
     """Render one family page; return markdown text."""
     x = fam.xref()
     seen_notes = set()
@@ -324,6 +360,7 @@ def family_page(g, fam):
     out = []
     out.append("---")
     out.append(f"xref: {pref(x)}")
+    out.extend(fm_block(yrec))
     out.append("---")
     out.append("")
     out.append(f"# Familien {pref(x)} <!-- {pref(x)} -->")
@@ -371,7 +408,7 @@ def family_page(g, fam):
     return "\n".join(out).rstrip() + "\n"
 
 
-def source_page(g, src):
+def source_page(g, src, src_rec):
     """Render one source page; return markdown text."""
     x = src.xref()
     seen_notes = set()
@@ -382,7 +419,8 @@ def source_page(g, src):
     out.append("---")
     out.append(f'xref: {pref(x)}')
     if title:
-        out.append(f'title: "{title}"')
+        out.append("title: " + yamlged.scalar(title))
+    out.extend(fm_block(src_rec))
     out.append("---")
     out.append("")
     out.append(f"# {title or pref(x)} <!-- {pref(x)} -->")
@@ -440,7 +478,7 @@ NORM = {"å": "å", "æ": "æ", "ø": "ø"}  # keep; sort key below
 
 def sortkey_name(ind):
     first, last = ind.name()
-    return (last.lower(), first.lower())
+    return (last.lower(), first.lower(), pref(ind.xref()))
 
 
 def write_lists(g, outdir, inds):
@@ -465,16 +503,19 @@ def write_lists(g, outdir, inds):
                     f"({'../source/' + pref(s.xref()) + '.md'})\n")
 
 
-def write_index(g, outdir, inds, fams, srcs):
+def write_index(g, outdir, inds, fams, srcs, yhead):
     path = os.path.join(outdir, "index.md")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("---\ntitle: \"Slektsarkivet\"\n---\n\n")
-        f.write("# Slektsarkivet\n\n")
-        f.write(f"Generert frå GEDCOM-arkivet. "
+    fm = ['---', 'title: "Slektsarkivet"', 'gedcom-head:']
+    yamlged.dump_seq(yhead[2], 2, fm)
+    fm.append('---')
+    body = ["", "# Slektsarkivet", ""]
+    body.append(f"Generert frå GEDCOM-arkivet. "
                 f"{len(inds)} personar, {len(fams)} familier, "
                 f"{len(srcs)} kjelder.\n\n")
-        f.write("- [Personar](list/personer.md)\n")
-        f.write("- [Kjelder](list/kjelder.md)\n")
+    body.append("- [Personar](list/personer.md)\n")
+    body.append("- [Kjelder](list/kjelder.md)\n")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(fm + body))
 
 
 # ------------------------------------------------------------- clustering
@@ -563,6 +604,9 @@ def main(argv=None):
                     help="comma-separated xrefs; render only their cluster")
     args = ap.parse_args(argv)
 
+    with open(args.gedcom, encoding="utf-8", newline="") as f:
+        text = f.read()
+    yhead, yrecs = yamlged.parse_gedcom(text)
     g = Gedcom(args.gedcom)
     inds = unique_records(g, Individual)
     fams = unique_records(g, Family)
@@ -574,25 +618,38 @@ def main(argv=None):
         fams = [f for f in fams if f.xref() in fx]
         srcs = [s for s in srcs if s.xref() in sx]
 
-    for sub in ("person", "family", "source", "list"):
+    for sub in ("person", "family", "source", "note", "media",
+                "repo", "submitter", "list"):
         os.makedirs(os.path.join(args.output, sub), exist_ok=True)
 
     for ind in inds:
         p = os.path.join(args.output, "person", pref(ind.xref()) + ".md")
         with open(p, "w", encoding="utf-8") as f:
-            f.write(person_page(g, ind, fams))
+            f.write(person_page(g, ind, yrecs[ind.xref()]))
     for fam in fams:
         p = os.path.join(args.output, "family", pref(fam.xref()) + ".md")
         with open(p, "w", encoding="utf-8") as f:
-            f.write(family_page(g, fam))
+            f.write(family_page(g, fam, yrecs[fam.xref()]))
     for s in srcs:
         p = os.path.join(args.output, "source", pref(s.xref()) + ".md")
         with open(p, "w", encoding="utf-8") as f:
-            f.write(source_page(g, s))
+            f.write(source_page(g, s, yrecs[s.xref()]))
 
     if not args.only:
+        for sub, rtype, label in (("note", "NOTE", "Notat"),
+                                  ("media", "OBJE", "Media"),
+                                  ("repo", "REPO", "Arkiv"),
+                                  ("submitter", "SUBM", "Innsendar")):
+            n = 0
+            for xref, rec in yrecs.items():
+                if rec[0] != rtype:
+                    continue
+                p = os.path.join(args.output, sub, pref(xref) + ".md")
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(record_page(xref, rec, label))
+                n += 1
         write_lists(g, args.output, inds)
-        write_index(g, args.output, inds, fams, srcs)
+        write_index(g, args.output, inds, fams, srcs, yhead)
 
     print(f"{len(inds)} personar, {len(fams)} familier, "
           f"{len(srcs)} kjelder skrivne til {args.output}/")
