@@ -214,15 +214,21 @@ def dump_seq(nodes, ind, out):
 
 
 def dump_spec(tag, val, kids, ind, out):
-    """Write the mapping spec of a node with children."""
+    """Write the mapping spec of a node with children.
+
+    A node without its own value is written as a plain sequence
+    (no v:/c: keys); a node with a value uses the v:/c: form.
+    """
+    if val == "":
+        dump_seq(kids, ind, out)
+        return
     pad = " " * ind
-    if val:
-        if "\n" in val and not val.endswith("\n"):
-            out.append(pad + "v: |-")
-            for ln in val.split("\n"):
-                out.append((" " * (ind + 2) + ln) if ln else "")
-        else:
-            out.append(pad + "v: " + scalar(val))
+    if "\n" in val and not val.endswith("\n"):
+        out.append(pad + "v: |-")
+        for ln in val.split("\n"):
+            out.append((" " * (ind + 2) + ln) if ln else "")
+    else:
+        out.append(pad + "v: " + scalar(val))
     out.append(pad + "c:")
     dump_seq(kids, ind, out)
 
@@ -292,18 +298,26 @@ class _YamlReader(object):
         return False
 
     def read_spec(self, key, sind):
-        """Read the v/c mapping of a node with children."""
+        """Read the spec of a node with children.
+
+        A sequence at sind means a value-less node (no v:/c:);
+        otherwise the v/c mapping form follows.
+        """
+        pad = " " * sind
+        if self.i < len(self.lines) and \
+                self.lines[self.i].startswith(pad + "- "):
+            return [key, "", self.read_seq(sind)]
         val = ""
         kids = []
         while self.i < len(self.lines):
             l = self.lines[self.i]
-            if l.startswith(" " * sind + "v: |-"):
+            if l.startswith(pad + "v: |-"):
                 self.i += 1
                 val = self._read_literal(sind + 2)
-            elif l.startswith(" " * sind + "v: "):
+            elif l.startswith(pad + "v: "):
                 val = parse_scalar_inline(l[sind + 3:])
                 self.i += 1
-            elif l.startswith(" " * sind + "c:"):
+            elif l.startswith(pad + "c:"):
                 self.i += 1
                 kids = self.read_seq(sind)
             else:
