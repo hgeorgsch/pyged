@@ -2,11 +2,12 @@
 """
 reconstruct - rebuild a GEDCOM file from a markdown vault.
 
-Every page in the vault carries its complete GEDCOM record in the
-YAML front matter (see pyged.gedcom.yamlged).  This command reads
-those records back and emits a canonical GEDCOM file: records sorted
-by type and xref, values folded at a fixed width (CONC breaks at
-spaces).  HEAD is taken from index.md.
+Every page in the vault carries its GEDCOM record in the YAML front
+matter (see pyged.gedcom.yamlged); long text lives in the page body
+(note pages, inline note markers, source-text fences).  This command
+reads both back and emits a canonical GEDCOM file: records sorted by
+type and xref, values folded at a fixed width.  HEAD is taken from
+meta/head.md (with a fallback to index.md).
 
 Usage:
     python3 -m pyged.reconstruct VAULT -o out.ged
@@ -15,29 +16,95 @@ Usage:
 With --check, the master file is canonicalised the same way and the
 two texts are compared byte for byte; any difference is reported per
 record.  An equal comparison proves that the vault is an exact
-mirror of the master.
+mirror of the master - and that edits made in the vault (e.g. to a
+note body) correspond exactly to record changes.
 """
 
 import argparse
 import os
+import re
 import sys
 
 from .gedcom import yamlged
+from .gedcom.yamlged import BodyRef
 
 PAGE_DIRS = ("person", "family", "source", "note", "media",
              "repo", "submitter")
+BODY_DIRS = ("person", "family", "source")
+
+NOTE_OPEN_RE = re.compile(r"^<!-- note (n\d+) -->$")
+NOTE_CLOSE_RE = re.compile(r"^<!-- /note (n\d+) -->$")
+TEXT_OPEN_RE = re.compile(r'^::: \{\.source-text id="(t\d+)"\}$')
 
 
-def read_frontmatter(path):
-    """Return the front matter dict of a markdown page."""
+def read_page(path):
+    """Return (front matter dict, body text) of a markdown page."""
     with open(path, encoding="utf-8") as f:
         text = f.read()
-    if not text.startswith("---\n"):
-        raise ValueError(f"no front matter in {path}")
-    end = text.find("\n---\n", 4)
-    if end == -1:
-        raise ValueError(f"unterminated front matter in {path}")
-    return yamlged.parse_frontmatter(text[4:end])
+    fm_lines, body_lines = yamlged.page_split(text)
+    return yamlged.parse_frontmatter("\n".join(fm_lines)), \
+        "\n".join(body_lines)
+
+
+def note_body_value(body_text):
+    """The root value of a NOTE page: the body after the heading."""
+    lines = body_text.rstrip("\n").split("\n")
+    if not lines or not lines[0].startswith("# "):
+        raise ValueError("note page without heading")
+    lines = lines[1:]
+    if lines and lines[0] == "":
+        lines = lines[1:]
+    return yamlged.body_lines_to_value(lines)
+
+
+def collect_body_values(body_text, where):
+    """Map body markers of a page to their values."""
+    notes = {}
+    texts = {}
+    lines = body_text.split("\n")
+    i = 0
+    n = len(lines)
+    while i < n:
+        m = NOTE_OPEN_RE.match(lines[i])
+        if m:
+            bid = m.group(1)
+            buf = []
+            i += 1
+            while i < n and not NOTE_CLOSE_RE.match(lines[i]):
+                buf.append(lines[i])
+                i += 1
+            if i >= n:
+                raise ValueError(f"{where}: unterminated note {bid}")
+            notes[bid] = yamlged.body_lines_to_value(buf)
+            i += 1
+            continue
+        m = TEXT_OPEN_RE.match(lines[i])
+        if m:
+            bid = m.group(1)
+            buf = []
+            i += 1
+            while i < n and lines[i] != ":::":
+                buf.append(lines[i])
+                i += 1
+            if i >= n:
+                raise ValueError(f"{where}: unterminated source text {bid}")
+            texts[bid] = yamlged.body_lines_to_value(buf)
+            i += 1
+            continue
+        i += 1
+    return notes, texts
+
+
+def resolve_tree(nodes, notes, texts, where):
+    """Replace BodyRef placeholders with the values from the body."""
+    for nd in nodes:
+        if isinstance(nd[1], BodyRef):
+            src = texts if nd[1].id.startswith("t") else notes
+            if nd[1].id not in src:
+                raise ValueError(f"{where}: missing body text "
+                                 f"{nd[1].id}")
+            nd[1] = src[nd[1].id]
+        resolve_tree(nd[2], notes, texts, where)
 
 
 def load_vault(vault):
@@ -50,18 +117,29 @@ def load_vault(vault):
         for fn in sorted(os.listdir(d)):
             if not fn.endswith(".md"):
                 continue
-            fm = read_frontmatter(os.path.join(d, fn))
+            path = os.path.join(d, fn)
+            fm, body = read_page(path)
             xref = "@" + fm["xref"] + "@"
             if xref in records:
                 raise ValueError(f"duplicate record {xref} in vault")
-            records[xref] = [fm["type"], fm.get("value", ""),
-                             fm["record"]]
+            rtype = fm["type"]
+            root_value = fm.get("value", "")
+            if "value" not in fm and rtype == "NOTE":
+                root_value = note_body_value(body)
+            tree = fm["record"]
+            if sub in BODY_DIRS:
+                notes, texts = collect_body_values(body, xref)
+                resolve_tree(tree, notes, texts, xref)
+            records[xref] = [rtype, root_value, tree]
     head = None
-    ipath = os.path.join(vault, "index.md")
-    if os.path.exists(ipath):
-        fm = read_frontmatter(ipath)
+    for hp in (os.path.join(vault, "meta", "head.md"),
+               os.path.join(vault, "index.md")):
+        if not os.path.exists(hp):
+            continue
+        fm, _ = read_page(hp)
         if "gedcom-head" in fm:
             head = ["HEAD", "", fm["gedcom-head"]]
+        break
     return head, records
 
 

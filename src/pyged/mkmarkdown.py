@@ -148,7 +148,11 @@ def fm_block(rec):
 
 
 def record_page(xref, rec, label):
-    """Minimal page for record types without a narrative rendering."""
+    """Minimal page for record types without a narrative rendering.
+
+    Record values always stay in the front matter here; the body is
+    display only (reconstruct never reads it for these pages).
+    """
     rtype, root_value, children = rec
     fm = ["---", f"xref: {pref(xref)}", f"type: {rtype}"]
     if root_value:
@@ -161,9 +165,167 @@ def record_page(xref, rec, label):
         body += [root_value.rstrip("\n"), ""]
     for tag, val, kids in children:
         if val:
-            body.append(f"- **{tag}:** " + val.split("\n")[0])
+            body += wrap_disp(f"- **{tag}:** " + val.split("\n")[0])
     body.append("")
-    return "\n".join(fm + body).rstrip() + "\n"
+    return "\n".join(fm + body).rstrip("\n") + "\n"
+
+
+def note_page(xref, rec, label):
+    """Page for a NOTE record: the text is the body.
+
+    If the value is body-safe the front matter carries no `value:`
+    and reconstruct reads the text from the body (everything after
+    the heading).  Unsafe values stay in the front matter.
+    """
+    rtype, root_value, children = rec
+    fm = ["---", f"xref: {pref(xref)}", f"type: {rtype}"]
+    body_res = bool(root_value) and yamlged.body_safe(root_value)
+    if root_value and not body_res:
+        yamlged.dump_value(root_value, 0, fm)
+    fm.append("record:")
+    yamlged.dump_seq(children, 2, fm)
+    fm.append("---")
+    body = [f"# {label} {pref(xref)} <!-- {pref(xref)} -->", ""]
+    if body_res:
+        body += yamlged.value_to_body_lines(root_value)
+    elif root_value:
+        for ln in root_value.rstrip("\n").split("\n"):
+            body += wrap_disp(ln)
+    return "\n".join(fm + body).rstrip("\n") + "\n"
+
+
+# -------------------------------------------------------- body values
+
+def collect_body_refs(rec, tags):
+    """Move body-safe values of `tags` nodes into the page body.
+
+    Walks the record tree in document order and replaces qualifying
+    values with BodyRef placeholders (mutating the tree, which is
+    used only for the front matter).  Returns a map id -> original
+    value.  Values are excluded when they are xref pointers or not
+    body-safe; those stay in the front matter.
+    """
+    bodymap = {}
+    counters = {}
+
+    def walk(nodes):
+        for nd in nodes:
+            if (nd[0] in tags and nd[1] and not nd[1].startswith("@")
+                    and not isinstance(nd[1], yamlged.BodyRef)
+                    and yamlged.body_safe(nd[1])):
+                tag = nd[0]
+                counters[tag] = counters.get(tag, 0) + 1
+                bid = tag[0].lower() + str(counters[tag])
+                bodymap[bid] = nd[1]
+                nd[1] = yamlged.BodyRef(bid)
+            walk(nd[2])
+
+    walk(rec[2])
+    return bodymap
+
+
+def notes_blocks(g, rec, bodymap, seen_notes):
+    """Merknadar blocks for all NOTE nodes in document order.
+
+    Body-resident notes are wrapped in note markers (reconstruct
+    reads them back); pointer notes show the referenced record's
+    text (display only); front-matter notes show their text.
+    """
+    values = []
+
+    def walk(nodes):
+        for nd in nodes:
+            if nd[0] == "NOTE" and nd[1]:
+                values.append(nd[1])
+            walk(nd[2])
+
+    walk(rec[2])
+    blocks = []
+    for v in values:
+        if isinstance(v, yamlged.BodyRef):
+            blocks.append([f"<!-- note {v.id} -->"]
+                          + yamlged.value_to_body_lines(bodymap[v.id])
+                          + [f"<!-- /note {v.id} -->"])
+        elif v.startswith("@"):
+            x = v.strip()
+            if x in seen_notes:
+                continue
+            seen_notes.add(x)
+            note = g.get_record(x)
+            if note is not None:
+                text = note.value_cont().strip()
+                if text:
+                    blocks.append([ln for l in text.split("\n")
+                                   for ln in wrap_disp(l)])
+        else:
+            blocks.append([ln for l in v.strip().split("\n")
+                           for ln in wrap_disp(l)])
+    return blocks
+
+
+def text_blocks(rec, bodymap):
+    """Colon-fenced blocks for TEXT nodes, in document order."""
+    blocks = []
+
+    def walk(nodes):
+        for nd in nodes:
+            if nd[0] == "TEXT" and nd[1]:
+                if isinstance(nd[1], yamlged.BodyRef):
+                    blocks.append(
+                        [f'::: {{.source-text id="{nd[1].id}"}}']
+                        + yamlged.value_to_body_lines(bodymap[nd[1].id])
+                        + [":::"])
+                else:
+                    blocks.append(["::: {.source-text}"]
+                                  + nd[1].rstrip("\n").split("\n")
+                                  + [":::"])
+            walk(nd[2])
+
+    walk(rec[2])
+    return blocks
+
+
+def merknadar(out, blocks):
+    """Append the Merknadar section for rendered note blocks."""
+    if not blocks:
+        return
+    out.append("## Merknadar")
+    out.append("")
+    for b in blocks:
+        out += b
+        out.append("")
+
+
+# ------------------------------------------------------------- wrapping
+
+def wrap_disp(text, width=78, cont="  "):
+    """Wrap display-only prose at width; HTML comments stay atomic.
+
+    Continuation lines are indented with cont (two spaces keep
+    them inside the list item).  Unbreakable tokens (long URLs)
+    may exceed the width.
+    """
+    if len(text) <= width:
+        return [text]
+    words = []
+    for p in re.split(r"(<!--.*?-->)", text):
+        if p.startswith("<!--"):
+            words.append(p)
+        else:
+            words.extend(w for w in p.split(" ") if w)
+    lines = []
+    cur = None
+    for w in words:
+        cand = w if cur is None else cur + " " + w
+        limit = width if not lines else width - len(cont)
+        if cur is not None and len(cand) > limit:
+            lines.append(cur)
+            cur = w
+        else:
+            cur = cand
+    if cur is not None:
+        lines.append(cur)
+    return [lines[0]] + [cont + l for l in lines[1:]]
 
 
 # ------------------------------------------------------------------ pages
@@ -188,28 +350,7 @@ def event_text(label, ev, xref, tag):
     return f"{txt} <!-- {pref(xref)}:{tag} -->{line_citations(ev)}"
 
 
-def notes_block(rec, seen_notes):
-    """Return (heading, lines) for NOTE children of a record."""
-    lines = []
-    for n in rec.children_tags("NOTE"):
-        v = n.value()
-        if v.startswith("@"):
-            note = n._dict.get(v) if hasattr(n, "_dict") else None
-            if note is not None:
-                if note.xref() in seen_notes:
-                    continue
-                seen_notes.add(note.xref())
-                text = note.value_cont().strip()
-            else:
-                continue
-        else:
-            text = n.value_cont().strip()
-        if text:
-            lines.append(text)
-    return lines
-
-
-def person_page(g, ind, yrec):
+def person_page(g, ind, yrec, bodymap):
     """Render one person page; return markdown text."""
     x = ind.xref()
     seen_notes = set()
@@ -236,11 +377,12 @@ def person_page(g, ind, yrec):
     # Intro sentence
     b, d = ind.birth_year(), ind.death_year()
     if b and d:
-        out.append(f"*{person_name(ind)}* vart fødd i {b} og døydde i {d}.")
+        out += wrap_disp(f"*{person_name(ind)}* vart fødd i {b} "
+                         f"og døydde i {d}.")
     elif b:
-        out.append(f"*{person_name(ind)}* vart fødd i {b}.")
+        out += wrap_disp(f"*{person_name(ind)}* vart fødd i {b}.")
     elif d:
-        out.append(f"*{person_name(ind)}* døydde i {d}.")
+        out += wrap_disp(f"*{person_name(ind)}* døydde i {d}.")
     if out[-1]:
         out.append("")
 
@@ -248,16 +390,17 @@ def person_page(g, ind, yrec):
     facts = []
     for tag in ("BIRT", "CHR", "BAPM", "ADOP", "DEAT", "BURI", "CREM"):
         for ev in ind.children_tags(tag):
-            facts.append("- " + event_text(EVENT_LABELS[tag], ev, x, tag))
+            facts += wrap_disp("- " + event_text(
+                EVENT_LABELS[tag], ev, x, tag))
     for ev in ind.children_tags("OCCU"):
         val = ev.value().strip()
         label = f"Yrke: {val}" if val else "Yrke"
-        facts.append("- " + event_text(label, ev, x, "OCCU"))
+        facts += wrap_disp("- " + event_text(label, ev, x, "OCCU"))
     for ev in ind.children_tags("RESI"):
-        facts.append("- " + event_text("Bustad", ev, x, "RESI"))
+        facts += wrap_disp("- " + event_text("Bustad", ev, x, "RESI"))
     for ev in ind.children_tags("EVEN"):
         typ = ev.children_single_val("TYPE")
-        facts.append("- " + event_text(
+        facts += wrap_disp("- " + event_text(
             f"Hending ({typ})" if typ else "Hending", ev, x, "EVEN"))
     if facts:
         out.append("## Fakta")
@@ -275,9 +418,9 @@ def person_page(g, ind, yrec):
             if c.tag() == "RELA":
                 rel = c.value()
         if rec is not None and hasattr(rec, "name"):
-            assos.append(f"- {rel or 'samanheng'}: {plink(rec)}")
+            assos += wrap_disp(f"- {rel or 'samanheng'}: {plink(rec)}")
         elif rel:
-            assos.append(f"- {rel}: {v}")
+            assos += wrap_disp(f"- {rel}: {v}")
     if assos:
         out.append("## Samanhengar")
         out.append("")
@@ -292,8 +435,8 @@ def person_page(g, ind, yrec):
         out.append("")
         for fam in pfams:
             dad, mum = fam.husband(), fam.wife()
-            out.append(f"- Foreldre: {plink(dad)} og {plink(mum)} "
-                       f"({flink(fam)})")
+            out += wrap_disp(f"- Foreldre: {plink(dad)} og {plink(mum)} "
+                             f"({flink(fam)})")
             out.append(f"  <!-- {pref(x)}:FAMC:{pref(fam.xref())} -->")
         for fam in spfams:
             spouse = fam.wife() if fam.husband() is ind else fam.husband()
@@ -308,14 +451,15 @@ def person_page(g, ind, yrec):
                 lead = f"Gift{marr} med "
             else:
                 lead = "Gift med "
-            out.append(f"- {lead}{plink(spouse)} "
-                       f"({flink(fam)})"
-                       f" <!-- {pref(x)}:FAMS:{pref(fam.xref())} -->")
+            out += wrap_disp(f"- {lead}{plink(spouse)} "
+                             f"({flink(fam)})"
+                             f" <!-- {pref(x)}:FAMS:{pref(fam.xref())} -->")
             for c in fam.children():
                 cy = c.birth_year()
-                out.append(f"  - {plink(c)}"
-                           f" ({cy if cy else '?'})"
-                           f" <!-- {pref(c.xref())}:FAMC:{pref(fam.xref())} -->")
+                out += wrap_disp(f"  - {plink(c)}"
+                                 f" ({cy if cy else '?'})"
+                                 f" <!-- {pref(c.xref())}:FAMC:"
+                                 f"{pref(fam.xref())} -->", cont="    ")
         out.append("")
 
     # Sources
@@ -337,22 +481,16 @@ def person_page(g, ind, yrec):
         out.append("")
 
     # Notes
-    nlines = notes_block(ind, seen_notes)
-    if nlines:
-        out.append("## Merknadar")
-        out.append("")
-        for t in nlines:
-            out.append(t)
-            out.append("")
+    merknadar(out, notes_blocks(g, yrec, bodymap, seen_notes))
 
-    return "\n".join(out).rstrip() + "\n"
+    return "\n".join(out).rstrip("\n") + "\n"
 
 
 FAM_EVENT_LABELS = {"MARR": "Gift", "ENGA": "Forlova", "DIV": "Skilt",
                     "DIVF": "Søksmål om skilsmisse", "ANUL": "Annullert"}
 
 
-def family_page(g, fam, yrec):
+def family_page(g, fam, yrec, bodymap):
     """Render one family page; return markdown text."""
     x = fam.xref()
     seen_notes = set()
@@ -365,12 +503,13 @@ def family_page(g, fam, yrec):
     out.append("")
     out.append(f"# Familien {pref(x)} <!-- {pref(x)} -->")
     out.append("")
-    out.append(f"{plink(dad)} × {plink(mum)}")
+    out += wrap_disp(f"{plink(dad)} × {plink(mum)}", cont="")
     out.append("")
 
     for tag in ("MARR", "ENGA", "DIV", "DIVF", "ANUL"):
         for ev in fam.children_tags(tag):
-            out.append("- " + event_text(FAM_EVENT_LABELS[tag], ev, x, tag))
+            out += wrap_disp("- " + event_text(
+                FAM_EVENT_LABELS[tag], ev, x, tag))
     out.append("")
 
     kids = fam.children()
@@ -379,8 +518,8 @@ def family_page(g, fam, yrec):
         out.append("")
         for c in kids:
             cy = c.birth_year()
-            out.append(f"- {plink(c)} ({cy if cy else '?'})"
-                       f" <!-- {pref(c.xref())}:CHIL -->")
+            out += wrap_disp(f"- {plink(c)} ({cy if cy else '?'})"
+                             f" <!-- {pref(c.xref())}:CHIL -->")
         out.append("")
 
     srcs = []
@@ -397,18 +536,12 @@ def family_page(g, fam, yrec):
         out.extend(f"- {s}" for s in srcs)
         out.append("")
 
-    nlines = notes_block(fam, seen_notes)
-    if nlines:
-        out.append("## Merknadar")
-        out.append("")
-        for t in nlines:
-            out.append(t)
-            out.append("")
+    merknadar(out, notes_blocks(g, yrec, bodymap, seen_notes))
 
-    return "\n".join(out).rstrip() + "\n"
+    return "\n".join(out).rstrip("\n") + "\n"
 
 
-def source_page(g, src, src_rec):
+def source_page(g, src, src_rec, bodymap):
     """Render one source page; return markdown text."""
     x = src.xref()
     seen_notes = set()
@@ -427,20 +560,18 @@ def source_page(g, src, src_rec):
     out.append("")
 
     for p in src.children_tags("PUBL"):
-        out.append(f"**Utgjeving:** {p.value_cont().strip()}")
+        out += wrap_disp(f"**Utgjeving:** {p.value_cont().strip()}")
         out.append("")
     for r in src.children_tags("REPO"):
         v = r.value()
         if v.startswith("@"):
             rec = r._dict.get(v) if hasattr(r, "_dict") else None
             if rec is not None:
-                out.append(f"**Arkiv:** {rec.value_cont().strip()}")
+                out += wrap_disp(f"**Arkiv:** {rec.value_cont().strip()}")
                 out.append("")
 
-    for t in src.children_tags("TEXT"):
-        out.append("```text")
-        out.append(t.value_cont().strip("\n"))
-        out.append("```")
+    for b in text_blocks(src_rec, bodymap):
+        out += b
         out.append("")
 
     # Media links (typically URLs to Digitalarkivet etc.)
@@ -456,19 +587,13 @@ def source_page(g, src, src_rec):
         out.append("")
         for u in urls:
             if u.startswith("http"):
-                out.append(f"- [{u}]({u})")
+                out += wrap_disp(f"- [{u}]({u})")
             else:
-                out.append(f"- {u}")
+                out += wrap_disp(f"- {u}")
         out.append("")
 
-    nlines = notes_block(src, seen_notes)
-    if nlines:
-        out.append("## Merknadar")
-        out.append("")
-        for t in nlines:
-            out.append(t)
-            out.append("")
-    return "\n".join(out).rstrip() + "\n"
+    merknadar(out, notes_blocks(g, src_rec, bodymap, seen_notes))
+    return "\n".join(out).rstrip("\n") + "\n"
 
 
 # ------------------------------------------------------------------ index
@@ -503,10 +628,24 @@ def write_lists(g, outdir, inds):
                     f"({'../source/' + pref(s.xref()) + '.md'})\n")
 
 
-def write_index(g, outdir, inds, fams, srcs, yhead):
-    path = os.path.join(outdir, "index.md")
-    fm = ['---', 'title: "Slektsarkivet"', 'gedcom-head:']
+def write_head(outdir, yhead):
+    """Write meta/head.md (generated; holds the HEAD record)."""
+    d = os.path.join(outdir, "meta")
+    os.makedirs(d, exist_ok=True)
+    fm = ["---", "xref: HEAD", "type: HEAD", "gedcom-head:"]
     yamlged.dump_seq(yhead[2], 2, fm)
+    fm.append("---")
+    body = ["", "# GEDCOM-hovud", ""]
+    with open(os.path.join(d, "head.md"), "w", encoding="utf-8") as f:
+        f.write("\n".join(fm + body))
+
+
+def write_index(g, outdir, inds, fams, srcs):
+    """Write index.md, but only if the user does not own it yet."""
+    path = os.path.join(outdir, "index.md")
+    if os.path.exists(path):
+        return
+    fm = ['---', 'title: "Slektsarkivet"']
     fm.append('---')
     body = ["", "# Slektsarkivet", ""]
     body.append(f"Generert frå GEDCOM-arkivet. "
@@ -516,6 +655,108 @@ def write_index(g, outdir, inds, fams, srcs, yhead):
     body.append("- [Kjelder](list/kjelder.md)\n")
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(fm + body))
+
+
+# ------------------------------------------------------ vault fences
+
+FENCE_OPEN_RE = re.compile(r"^(:::+)(.*)$")
+FENCE_CLOSE_RE = re.compile(r"^(::+)\s*$")
+COMMENT_RE = re.compile(r"<!--.*?-->")
+OUR_TEXT_RE = re.compile(r'^::: \{\.source-text( id="t\d+")?\}$')
+
+
+def extract_fences(body_lines):
+    """Pull vault-owned fences out of an existing page body.
+
+    Returns (preserved, remaining) where preserved is a list of
+    (anchor, fence_lines) - the anchor being the last HTML comment
+    seen before the fence - and remaining the lines that are not
+    part of a preserved fence.  Fences written by the renderer
+    (.source-text) are not preserved: they are regenerated.
+    """
+    preserved = []
+    remaining = []
+    anchor = None
+    i = 0
+    n = len(body_lines)
+    while i < n:
+        l = body_lines[i]
+        if l.strip() == "## Utvidelsar":
+            # fences parked in the orphan section stay orphans
+            anchor = None
+        m = FENCE_OPEN_RE.match(l)
+        if m and not OUR_TEXT_RE.match(l):
+            rest = m.group(2).strip()
+            cols = len(m.group(1))
+            if rest == "" or rest.startswith("{"):
+                j = i + 1
+                while j < n:
+                    c = FENCE_CLOSE_RE.match(body_lines[j])
+                    if c and len(c.group(1)) >= cols:
+                        break
+                    j += 1
+                if j < n:
+                    preserved.append((anchor, body_lines[i:j + 1]))
+                    i = j + 1
+                    continue
+                print("Warning: unterminated fence dropped:\n  " + l,
+                      file=sys.stderr)
+        for c in COMMENT_RE.finditer(l):
+            anchor = c.group(0)
+        remaining.append(l)
+        i += 1
+    return preserved, remaining
+
+
+def _insert_anchor(anchor):
+    """The line a preserved fence is re-inserted after."""
+    m = re.match(r"^<!-- note (n\d+) -->$", anchor)
+    if m:
+        # never insert between note markers: use the closing marker
+        return f"<!-- /note {m.group(1)} -->"
+    return anchor
+
+
+def insert_fences(body_lines, preserved, label):
+    """Re-insert preserved fences into a freshly rendered body."""
+    orphans = []
+    for anchor, flines in preserved:
+        target = _insert_anchor(anchor) if anchor else None
+        idx = -1
+        if target:
+            for k, l in enumerate(body_lines):
+                if target in l:
+                    idx = k
+                    break
+        if idx >= 0:
+            body_lines[idx + 1:idx + 1] = [""] + flines + [""]
+        else:
+            orphans.append(flines)
+    if orphans:
+        body_lines += ["", "## Utvidelsar", ""]
+        for flines in orphans:
+            body_lines += flines + [""]
+        print(f"Warning: {label}: {len(orphans)} fence(s) without "
+              f"anchor moved to Utvidelsar", file=sys.stderr)
+
+
+def write_page(path, text):
+    """Write a generated page, preserving vault-owned fences."""
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            old = f.read()
+        try:
+            _, old_body = yamlged.page_split(old)
+        except ValueError:
+            old_body = None
+        if old_body is not None:
+            preserved, _ = extract_fences(old_body)
+            if preserved:
+                fm, body = yamlged.page_split(text)
+                insert_fences(body, preserved, path)
+                text = yamlged.page_join(fm, body)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
 
 
 # ------------------------------------------------------------- clustering
@@ -619,37 +860,41 @@ def main(argv=None):
         srcs = [s for s in srcs if s.xref() in sx]
 
     for sub in ("person", "family", "source", "note", "media",
-                "repo", "submitter", "list"):
+                "repo", "submitter", "list", "meta"):
         os.makedirs(os.path.join(args.output, sub), exist_ok=True)
 
     for ind in inds:
+        yrec = yrecs[ind.xref()]
+        bodymap = collect_body_refs(yrec, ("NOTE",))
         p = os.path.join(args.output, "person", pref(ind.xref()) + ".md")
-        with open(p, "w", encoding="utf-8") as f:
-            f.write(person_page(g, ind, yrecs[ind.xref()]))
+        write_page(p, person_page(g, ind, yrec, bodymap))
     for fam in fams:
+        yrec = yrecs[fam.xref()]
+        bodymap = collect_body_refs(yrec, ("NOTE",))
         p = os.path.join(args.output, "family", pref(fam.xref()) + ".md")
-        with open(p, "w", encoding="utf-8") as f:
-            f.write(family_page(g, fam, yrecs[fam.xref()]))
+        write_page(p, family_page(g, fam, yrec, bodymap))
     for s in srcs:
+        yrec = yrecs[s.xref()]
+        bodymap = collect_body_refs(yrec, ("TEXT", "NOTE"))
         p = os.path.join(args.output, "source", pref(s.xref()) + ".md")
-        with open(p, "w", encoding="utf-8") as f:
-            f.write(source_page(g, s, yrecs[s.xref()]))
+        write_page(p, source_page(g, s, yrec, bodymap))
 
     if not args.only:
         for sub, rtype, label in (("note", "NOTE", "Notat"),
                                   ("media", "OBJE", "Media"),
                                   ("repo", "REPO", "Arkiv"),
                                   ("submitter", "SUBM", "Innsendar")):
-            n = 0
             for xref, rec in yrecs.items():
                 if rec[0] != rtype:
                     continue
                 p = os.path.join(args.output, sub, pref(xref) + ".md")
-                with open(p, "w", encoding="utf-8") as f:
-                    f.write(record_page(xref, rec, label))
-                n += 1
+                if rtype == "NOTE":
+                    write_page(p, note_page(xref, rec, label))
+                else:
+                    write_page(p, record_page(xref, rec, label))
         write_lists(g, args.output, inds)
-        write_index(g, args.output, inds, fams, srcs, yhead)
+        write_head(args.output, yhead)
+        write_index(g, args.output, inds, fams, srcs)
 
     print(f"{len(inds)} personar, {len(fams)} familier, "
           f"{len(srcs)} kjelder skrivne til {args.output}/")

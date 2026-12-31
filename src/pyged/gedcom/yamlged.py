@@ -23,8 +23,25 @@ exactly.  The root value of a record (e.g. the text of a NOTE) is
 carried by the top-level front matter key ``value:``.
 
 Scalar styles are: plain (safe values only), double-quoted (special
-characters), and literal blocks ``|-`` (multiline).  Only these three
-styles are produced, and only these are parsed back.
+characters), folded blocks ``>-`` (long values, wrapped at single
+spaces), and literal blocks ``|-`` (values folded style cannot
+represent byte-exactly).  Only these styles are produced, and only
+these are parsed back.
+
+Body-resident values
+--------------------
+
+Long text (NOTE records, inline NOTE structures, source TEXT) can be
+stored in the markdown body instead of front matter.  A node whose
+value lives in the body carries ``body: <id>`` in front matter and a
+BodyRef placeholder in the tree; the page body holds the text between
+``<!-- note n1 -->`` markers (or inside ``::: {.source-text}``
+fences), encoded as follows: each logical line of the value is a
+paragraph line wrapped at 78 columns; a newline between two logical
+lines is a CommonMark hard break (trailing backslash); a blank
+logical line is a blank body line.  body_safe() values guarantee the
+encoding is byte-exact and unambiguous; unsafe values stay in front
+matter.
 
 Canonical GEDCOM output
 -----------------------
@@ -39,6 +56,9 @@ import re
 
 # maximum total line length for emitted GEDCOM lines
 WIDTH = 248
+
+# maximum line width in front matter / body text
+FM_WIDTH = 80
 
 LINE_RE = re.compile(r"^(\d+) (@[^@]+@ )?(\S+)(?: (.*))?$")
 
@@ -200,47 +220,239 @@ def parse_scalar_inline(s):
     return s
 
 
+# ------------------------------------------------------------- wrapping
+
+def wrap_line(line, width):
+    """Wrap one logical line into segments of at most width chars.
+
+    Breaks only at single spaces (never inside a space run, which
+    would not survive folding); the space stays at the end of the
+    segment.  A segment with no single-space break point is emitted
+    as is, even if longer than width.
+    """
+    if len(line) <= width:
+        return [line]
+    out = []
+    rest = line
+    while len(rest) > width:
+        cut = -1
+        for i in range(min(width - 1, len(rest) - 2), 0, -1):
+            if (rest[i] == " " and rest[i - 1] != " "
+                    and rest[i + 1] != " "):
+                cut = i
+                break
+        if cut == -1:
+            break
+        out.append(rest[:cut + 1])
+        rest = rest[cut + 1:]
+    out.append(rest)
+    return out
+
+
+def fold_safe(val):
+    """True if val can be a YAML folded (>-) scalar byte-exactly."""
+    if val.endswith("\n"):
+        return False
+    for ln in val.split("\n"):
+        if ln == "":
+            continue
+        if ln[0] in " \t" or ln[-1] in " \t":
+            return False
+    return True
+
+
+def literal_safe(val):
+    """True if val can be a literal (|-/|+) scalar byte-exactly.
+
+    Whitespace-only lines are ambiguous with blank lines in literal
+    blocks, so values containing them must be quoted instead.
+    """
+    for ln in val.split("\n"):
+        if ln != "" and ln.strip() == "":
+            return False
+    return True
+
+
+def dump_folded(val, ind, out):
+    """Write val as a folded (>-) block; lines go to indent ind."""
+    pad = " " * (ind + 2)
+    budget = FM_WIDTH - ind - 2
+    prev_content = False
+    pending = 0
+    for ln in val.split("\n"):
+        if ln == "":
+            pending += 1
+            continue
+        # k blank lines encode k newlines: 1 for the line break
+        # itself plus one per blank logical line (leading blanks
+        # count 1:1, there is no preceding line break to fold)
+        blanks = pending if not prev_content else 1 + pending
+        for _ in range(blanks):
+            out.append("")
+        pending = 0
+        prev_content = True
+        for seg in wrap_line(ln, budget):
+            out.append(pad + seg)
+
+
+def read_folded(lines):
+    """Fold block lines (as collected by the reader) back to a value."""
+    out = ""
+    pending = 0
+    started = False
+    for ln in lines:
+        if ln == "":
+            pending += 1
+            continue
+        ln = ln.rstrip()
+        if not started:
+            out = "\n" * pending + ln
+            started = True
+        elif pending:
+            out += "\n" * pending + ln
+        else:
+            out += " " + ln
+        pending = 0
+    return out
+
+
+# ------------------------------------------------------- body-res values
+
+class BodyRef(object):
+    """Placeholder for a node value that lives in the page body."""
+
+    __slots__ = ("id",)
+
+    def __init__(self, bid):
+        self.id = bid
+
+    def __repr__(self):
+        return "BodyRef(%r)" % self.id
+
+    def __eq__(self, other):
+        return isinstance(other, BodyRef) and other.id == self.id
+
+
+def body_safe(val):
+    """True if val can be stored in the page body byte-exactly."""
+    if not val or val.endswith("\n") or val.startswith("\n"):
+        return False
+    for ln in val.split("\n"):
+        if ln.endswith("\\"):
+            return False
+        if "<!--" in ln:
+            return False
+        if ln.startswith(":::"):
+            return False
+    return True
+
+
+def value_to_body_lines(val, width=FM_WIDTH - 2):
+    """Encode a value as body text lines (inverse of the reader)."""
+    out = []
+    lines = val.split("\n")
+    for i, ln in enumerate(lines):
+        if ln == "":
+            out.append("")
+            continue
+        segs = wrap_line(ln, width)
+        if i < len(lines) - 1:
+            segs[-1] += "\\"
+        out.extend(segs)
+    return out
+
+
+def body_lines_to_value(lines):
+    """Rebuild the value from body text lines."""
+    out = []
+    cur = None
+    for ln in lines:
+        if ln == "":
+            if cur is not None:
+                out.append(cur)
+                cur = None
+            out.append("")
+        elif ln.endswith("\\"):
+            cur = (cur or "") + ln[:-1]
+            out.append(cur)
+            cur = None
+        else:
+            cur = (cur or "") + ln
+    if cur is not None:
+        out.append(cur)
+    return "\n".join(out)
+
+
 # ---------------------------------------------------------------- dump
+
+def dump_val(val, ind, out, key):
+    """Write a `key: <value>` block choosing the scalar style.
+
+    Styles: inline scalar, folded (>-) for long or multiline values,
+    literal (|-) when folding is not byte-exact, quoted escape for
+    values with a trailing newline.
+    """
+    pad = " " * ind
+    prefix = pad + key + ": "
+    if "\n" not in val:
+        s = scalar(val)
+        if len(prefix) + len(s) <= FM_WIDTH:
+            out.append(prefix + s)
+            return
+    if fold_safe(val):
+        out.append(pad + key + ": >-")
+        dump_folded(val, ind, out)
+        return
+    if val.endswith("\n") and literal_safe(val):
+        out.append(pad + key + ": |+")
+        for ln in val.split("\n"):
+            out.append((" " * (ind + 2) + ln) if ln else "")
+        return
+    if "\n" in val and literal_safe(val):
+        out.append(pad + key + ": |-")
+        for ln in val.split("\n"):
+            out.append((" " * (ind + 2) + ln) if ln else "")
+        return
+    out.append(prefix + scalar(val))
+
 
 def dump_seq(nodes, ind, out):
     """Write a list of nodes as a YAML block sequence."""
     pad = " " * ind
     for tag, val, kids in nodes:
-        if not kids:
+        if isinstance(val, BodyRef) or kids:
+            out.append(f"{pad}- {tag}:")
+            dump_spec(tag, val, kids, ind + 4, out)
+        elif len(pad) + len(tag) + len(scalar(val)) <= FM_WIDTH - 4:
             out.append(f"{pad}- {tag}: {scalar(val)}")
         else:
             out.append(f"{pad}- {tag}:")
-            dump_spec(tag, val, kids, ind + 4, out)
+            dump_val(val, ind + 4, out, "v")
 
 
 def dump_spec(tag, val, kids, ind, out):
     """Write the mapping spec of a node with children.
 
     A node without its own value is written as a plain sequence
-    (no v:/c: keys); a node with a value uses the v:/c: form.
+    (no v:/c: keys); a node with a value uses the v:/c: form; a node
+    whose value lives in the page body uses body:/c:.
     """
-    if val == "":
+    if val == "" and not isinstance(val, BodyRef):
         dump_seq(kids, ind, out)
         return
     pad = " " * ind
-    if "\n" in val and not val.endswith("\n"):
-        out.append(pad + "v: |-")
-        for ln in val.split("\n"):
-            out.append((" " * (ind + 2) + ln) if ln else "")
+    if isinstance(val, BodyRef):
+        out.append(pad + "body: " + val.id)
     else:
-        out.append(pad + "v: " + scalar(val))
-    out.append(pad + "c:")
-    dump_seq(kids, ind, out)
+        dump_val(val, ind, out, "v")
+    if kids:
+        out.append(pad + "c:")
+        dump_seq(kids, ind, out)
 
 
 def dump_value(val, ind, out):
     """Write a top-level `value:` key."""
-    if "\n" in val and not val.endswith("\n"):
-        out.append(" " * ind + "value: |-")
-        for ln in val.split("\n"):
-            out.append((" " * (ind + 2) + ln) if ln else "")
-    else:
-        out.append(" " * ind + "value: " + scalar(val))
+    dump_val(val, ind, out, "value")
 
 
 def record_frontmatter(xref, rec):
@@ -301,7 +513,7 @@ class _YamlReader(object):
         """Read the spec of a node with children.
 
         A sequence at sind means a value-less node (no v:/c:);
-        otherwise the v/c mapping form follows.
+        otherwise the v/body/c mapping form follows.
         """
         pad = " " * sind
         if self.i < len(self.lines) and \
@@ -314,8 +526,17 @@ class _YamlReader(object):
             if l.startswith(pad + "v: |-"):
                 self.i += 1
                 val = self._read_literal(sind + 2)
+            elif l.startswith(pad + "v: |+"):
+                self.i += 1
+                val = self._read_literal(sind + 2, keep=True)
+            elif l.startswith(pad + "v: >-"):
+                self.i += 1
+                val = self._read_folded(sind + 2)
             elif l.startswith(pad + "v: "):
                 val = parse_scalar_inline(l[sind + 3:])
+                self.i += 1
+            elif l.startswith(pad + "body: "):
+                val = BodyRef(l[sind + 6:].strip())
                 self.i += 1
             elif l.startswith(pad + "c:"):
                 self.i += 1
@@ -324,7 +545,14 @@ class _YamlReader(object):
                 break
         return [key, val, kids]
 
-    def _read_literal(self, cind):
+    def _read_folded(self, cind):
+        return read_folded(self._collect_block(cind))
+
+    def _read_literal(self, cind, keep=False):
+        return "\n".join(self._collect_block(cind, keep))
+
+    def _collect_block(self, cind, keep=False):
+        """Collect the dedented lines of a block scalar."""
         out = []
         while self.i < len(self.lines):
             l = self.lines[self.i]
@@ -337,9 +565,11 @@ class _YamlReader(object):
             out.append(l[cind:])
             self.i += 1
         # drop trailing blank lines that belong to the next construct
-        while out and out[-1] == "":
-            out.pop()
-        return "\n".join(out)
+        # (kept for |+ blocks, where they encode trailing newlines)
+        if not keep:
+            while out and out[-1] == "":
+                out.pop()
+        return out
 
 
 def parse_frontmatter(text):
@@ -367,6 +597,12 @@ def parse_frontmatter(text):
             if rest == "|-":
                 r.i += 1
                 out[key] = r._read_literal(2)
+            elif rest == "|+":
+                r.i += 1
+                out[key] = r._read_literal(2, keep=True)
+            elif rest == ">-":
+                r.i += 1
+                out[key] = r._read_folded(2)
             elif rest != "":
                 out[key] = parse_scalar_inline(rest)
                 r.i += 1
@@ -456,6 +692,25 @@ def emit_gedcom(head, records, width=WIDTH):
         emit_record(xref, rec, out, width)
     out.append("0 TRLR")
     return "\r\n".join(out) + "\r\n"
+
+
+# ------------------------------------------------------------ pages
+
+def page_split(text):
+    """Split a markdown page into (front matter lines, body lines)."""
+    if not text.startswith("---\n"):
+        raise ValueError("page does not start with front matter")
+    end = text.find("\n---\n", 4)
+    if end == -1:
+        raise ValueError("unterminated front matter")
+    fm = text[4:end].split("\n")
+    body = text[end + 5:].rstrip("\n").split("\n")
+    return fm, body
+
+
+def page_join(fm, body):
+    """Inverse of page_split; the page ends with a single newline."""
+    return "---\n" + "\n".join(fm) + "\n---\n" + "\n".join(body) + "\n"
 
 
 # ---------------------------------------------------------------- round
