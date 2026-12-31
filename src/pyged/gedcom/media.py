@@ -53,7 +53,6 @@ class MediaObject(Line):
           rec = self._record
        else:
            rec = self
-       print(rec)
        fs = list(rec.children_tags("FILE"))
        if len(fs) == 0:
           raise Exception( "Media object with no file given" )

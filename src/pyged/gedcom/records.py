@@ -346,6 +346,14 @@ class Individual(Record):
     def parent_family(self):
         return self._parent_family
 
+    def parent_families(self):
+        """
+        Return list of all family records where this individual is
+        a child.  This includes adoptive and other additional parent
+        families which parent_family() ignores.
+        """
+        return self.children_tag_records("FAMC")
+
     def families(self):
         return self._families
 
@@ -852,10 +860,9 @@ class Associate(Line):
           self._record = self._dict.get(v)
           if self._record == None: 
              raise GedcomMissingRecordError( "Missing record " + v )
-       try: 
+       try:
           self._type = self.children_single_tag("RELA").value()
-       except: 
+       except:
           self._type = None
-       print ( "ASSO",v, self._type )
        Node._init(self)
     def get_type(self): return self._type
