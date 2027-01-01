@@ -1111,6 +1111,9 @@ def write_index(g, outdir, inds, fams, srcs):
     """Write index.md, but only if the user does not own it yet."""
     path = os.path.join(outdir, "index.md")
     if os.path.exists(path):
+        # never rewritten (ownership = existence), but still a page
+        # on disk - count it so the report totals match the vault
+        STATS["unchanged"] += 1
         return
     fm = ['---', 'title: "Slektsarkivet"']
     fm.append('---')
@@ -1120,8 +1123,7 @@ def write_index(g, outdir, inds, fams, srcs):
                 f"{len(srcs)} kjelder.\n\n")
     body.append("- [Personar](list/personer.md)\n")
     body.append("- [Kjelder](list/kjelder.md)\n")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("\n".join(fm + body))
+    write_text(path, "\n".join(fm + body))
 
 
 # ------------------------------------------------------ vault fences

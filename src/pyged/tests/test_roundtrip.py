@@ -3,6 +3,8 @@
 same file - the governing criterion, proven on synthetic data.
 """
 
+import contextlib
+import io
 import os
 import shutil
 import unittest
@@ -64,6 +66,35 @@ class Roundtrip(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             text = f.read()
         self.assertTrue(text.startswith("---\n"))
+
+
+class ReportTotals(unittest.TestCase):
+    """The mkmarkdown report must account for every .md file in the
+    vault - index.md included - and leave it mtime-stable across
+    re-renders (found when a real render's numbers would not
+    reconcile with the files on disk)."""
+
+    def test_totals_match_files_and_index_is_stable(self):
+        import glob
+        from pyged import mkmarkdown
+        gpath, vault, tmp = mini_vault()
+        try:
+            index = os.path.join(vault, "index.md")
+            before = os.stat(index).st_mtime_ns
+            with open(gpath, encoding="utf-8", newline="") as f:
+                yhead, yrecs = yamlged.parse_gedcom(f.read())
+            with contextlib.redirect_stdout(io.StringIO()):
+                mkmarkdown.render_vault(
+                    Gedcom(gpath), yhead, yrecs, vault)
+            mdfiles = glob.glob(os.path.join(vault, "**", "*.md"),
+                                recursive=True)
+            total = (mkmarkdown.STATS["written"]
+                     + mkmarkdown.STATS["unchanged"])
+            self.assertEqual(total, len(mdfiles))
+            self.assertEqual(mkmarkdown.STATS["written"], 0)
+            self.assertEqual(os.stat(index).st_mtime_ns, before)
+        finally:
+            shutil.rmtree(tmp, True)
 
 
 class ReversibilityGuard(unittest.TestCase):
