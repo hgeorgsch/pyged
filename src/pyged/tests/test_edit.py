@@ -83,6 +83,45 @@ class Head(unittest.TestCase):
         self.assertNotIn("DEST", t)
 
 
+class Retag(unittest.TestCase):
+
+    def test_retag_event_subtree_keeps_level(self):
+        t, ch = apply(
+            "--- @I1@ CHAN\nretag _WT_USER NOTE webtrees: {}\n")
+        i1 = t.split("0 @I2@")[0]
+        self.assertIn("2 NOTE webtrees: georg", i1)
+        self.assertNotIn("_WT_USER", i1)
+        self.assertIn("3 TIME", i1)             # DATE/TIME regenerated
+        self.assertNotIn("01 JAN 2020", i1)     # explicit CHAN touch
+
+    def test_retag_all_matches_with_template(self):
+        t, ch = apply(
+            "--- @F1@ CHAN\nretag _WT_USER NOTE webtrees: {}\n")
+        f1 = t.split("0 @F1@")[1]
+        self.assertEqual(f1.count("NOTE webtrees: "), 2)
+        self.assertIn("webtrees: georg", f1)
+        self.assertIn("webtrees: dup", f1)
+
+    def test_retag_constant_template(self):
+        t, ch = apply(
+            "--- @I1@ CHAN\nretag _WT_USER NOTE x\n")
+        self.assertIn("2 NOTE x", t)
+
+    def test_retag_missing_refuses(self):
+        with self.assertRaises(edit.PatchError) as cm:
+            apply("--- @I2@ CHAN\nretag _WT_USER NOTE webtrees: {}\n")
+        self.assertIn("no _WT_USER", str(cm.exception))
+
+    def test_retag_sweep_lenient(self):
+        # I3 has no CHAN: skipped silently; no CHAN dates touched
+        t, ch = apply(
+            "--- every CHAN\nretag _WT_USER NOTE webtrees: {}\n")
+        self.assertNotIn("_WT_USER", t)
+        self.assertIn("01 JAN 2020", t)
+        self.assertIn("03 JAN 2020", t)
+        self.assertTrue(any("(every CHAN)" in c for c in ch))
+
+
 class EverySweep(unittest.TestCase):
 
     def test_sweep_lenient_no_chan_touch(self):

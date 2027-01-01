@@ -279,6 +279,15 @@ class Patch(object):
                     value = bits[1].strip() if len(bits) > 1 else None
                     ops.append(("delete", bits[0], value))
                     i += 1
+                elif kw == "retag":
+                    bits = l.split(None, 3)
+                    if len(bits) < 4 or not bits[3].strip():
+                        raise PatchError(
+                            f"retag requires TAG NEWTAG TEMPLATE "
+                            f"(with {{}} for the old value) in {where}")
+                    ops.append(("retag", bits[1], bits[2],
+                                bits[3].strip()))
+                    i += 1
                 else:
                     raise PatchError(f"unknown operation: {l!r}")
             else:
@@ -451,6 +460,12 @@ class Patch(object):
                 self._do_delete(gf, xref, event, tag, value, changes,
                                 lenient=lenient, event_index=event_index)
                 i += 1
+            elif op[0] == "retag":
+                _, tag, newtag, template = op
+                self._do_retag(gf, xref, event, tag, newtag, template,
+                               changes, lenient=lenient,
+                               event_index=event_index)
+                i += 1
             elif op[0] == "add-nested":
                 raise PatchError(f"nested lines without add in {xref}")
             else:
@@ -507,6 +522,50 @@ class Patch(object):
             f"deleted {tag}"
             + (f" {hits[0][1]!r}" if len(hits) == 1
                else f" x{len(hits)}"))
+
+    def _do_retag(self, gf, xref, event, tag, newtag, template,
+                  changes, lenient=False, event_index=None):
+        """Retag line(s) with TAG to NEWTAG, keeping level and
+        position; the new value is TEMPLATE with every {} replaced
+        by the old value (portability mapping of custom tags to
+        standard ones, e.g. _WT_USER -> NOTE 'webtrees: {}').
+        Search rules like delete: whole event subtree in an event
+        stanza, direct children in a bare record stanza; lenient
+        mode (every sweeps) skips when nothing matches."""
+        start, end = gf.block(xref)
+        nested = False
+        if event:
+            if event_index is not None:
+                ei = event_index
+                elevel = parse_ged_line(gf.lines[ei])[0]
+            else:
+                ei, elevel = gf.event(xref, event)
+            ee = gf.event_end(ei, elevel)
+            lo, hi = ei + 1, ee
+            nested = True
+        else:
+            lo, hi = start + 1, end
+        hits = []
+        for i in range(lo, hi):
+            lev, t, v = parse_ged_line(gf.lines[i])
+            if t != tag:
+                continue
+            if (nested and lev > elevel) or (not nested and lev == 1):
+                hits.append((i, lev, v))
+        if not hits:
+            if lenient:
+                return
+            raise PatchError(
+                f"{xref}{' ' + event if event else ''}: "
+                f"no {tag} to retag")
+        for i, lev, v in hits:
+            newval = template.replace("{}", v)
+            gf.lines[i] = f"{lev} {newtag}" \
+                + (f" {newval}" if newval else "")
+        changes.append(
+            f"{xref}{' ' + event if event else ''}: "
+            f"retagged {tag} -> {newtag}"
+            + (f" x{len(hits)}" if len(hits) > 1 else ""))
 
     def _do_replace(self, gf, xref, event, tag, old, new, changes):
         start, end = gf.block(xref)

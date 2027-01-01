@@ -104,9 +104,12 @@ OLD NEW`, `add TAG VALUE [before TAG]` (with indented lines as
 nested children), `replace-value OLD NEW` (event stanza, edits
 the event line itself), and `delete TAG [VALUE]` (all matches
 without a value; the unique match with one; in an event stanza
-the whole event subtree is searched).  Explicit stanzas refuse
-when nothing matches; sweeps are lenient and never touch CHAN
-(mechanical cleanup keeps historical change dates).  Stanzas
+the whole event subtree is searched), and `retag TAG NEWTAG
+TEMPLATE` (renames matching lines, keeping level and position;
+TEMPLATE may contain `{}` for the old value - portability
+mapping of custom tags to standard ones).  Explicit stanzas
+refuse when nothing matches; sweeps are lenient and never touch
+CHAN (mechanical cleanup keeps historical change dates).  Stanzas
 record what they changed in the change log, and every touched
 record gets an updated CHAN (except HEAD and sweeps).
 
