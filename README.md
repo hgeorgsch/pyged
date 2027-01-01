@@ -46,14 +46,16 @@ the GEDCOM master is batch.
 The editor loop has three layers; all commands run from the
 genealogy repository with `PYTHONPATH=.../pyged/src`:
 
-    # render the vault from the master (first time)
-    python3 -m pyged.mkmarkdown webtrees/hgs.ged -o markdown
+```sh
+# render the vault from the master (first time)
+python3 -m pyged.mkmarkdown webtrees/hgs.ged -o markdown
 
-    # the editing hot loop: reconcile vault edits in place
-    python3 -m pyged.refresh markdown --check webtrees/hgs.ged
+# the editing hot loop: reconcile vault edits in place
+python3 -m pyged.refresh markdown --check webtrees/hgs.ged
 
-    # prove the vault still mirrors the master
-    python3 -m pyged.reconstruct markdown --check webtrees/hgs.ged
+# prove the vault still mirrors the master
+python3 -m pyged.reconstruct markdown --check webtrees/hgs.ged
+```
 
 `refresh` is the day-to-day command: it loads the vault, applies
 hand edits (front matter, note bodies, inline shared-note
@@ -70,10 +72,12 @@ job).  One-sided links are errors by policy.
 `relate` establishes relationships and writes both sides
 directly:
 
-    python3 -m pyged.relate marry markdown @I1@ @I2@
-    python3 -m pyged.relate child markdown @F2942@ @I6481@
-    python3 -m pyged.relate child markdown @I2488@ @I9999@ \
-        --new 'Given /Surname/'
+```sh
+python3 -m pyged.relate marry markdown @I1@ @I2@
+python3 -m pyged.relate child markdown @F2942@ @I6481@
+python3 -m pyged.relate child markdown @I2488@ @I9999@ \
+    --new 'Given /Surname/'
+```
 
 `marry` couples two persons (a new family unless they already
 are one); `child` links a child to a family, or to a parent via
@@ -86,16 +90,18 @@ Master-side edits go through the verified patch pipeline
 stanzas; `mkpatch` applies it to the GEDCOM and reports every
 change:
 
-    --- @F2942@ MARR
-    replace DATE 15 FEB 1873 15 FEB 1776
-    add SOUR @S751@
+```text
+--- @F2942@ MARR
+replace DATE 15 FEB 1873 15 FEB 1776
+add SOUR @S751@
 
-    --- @I666@
-    add FAMC @X3023@
+--- @I666@
+add FAMC @X3023@
 
-    --- new @I10270@ INDI
-    NAME New /Person/
-    SEX F
+--- new @I10270@ INDI
+NAME New /Person/
+SEX F
+```
 
 Stanza headers address a record (`--- @X@`), an event
 (`--- @X@ MARR`), the HEAD record (`--- HEAD`), or a sweep over
@@ -132,7 +138,9 @@ the crashing inputs under `$PANDOC_RETRY_LOG` (default
 after 5 consecutive segfaults on the same input.  Point quarto at
 it with
 
-    QUARTO_PANDOC=/path/to/tools/pandoc-retry quarto render
+```sh
+QUARTO_PANDOC=/path/to/tools/pandoc-retry quarto render
+```
 
 The wrapper needs the path to quarto's bundled pandoc in
 `PANDOC_RETRY_PANDOC` when quarto is installed elsewhere than
