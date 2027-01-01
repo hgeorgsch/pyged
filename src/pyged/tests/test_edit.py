@@ -76,6 +76,63 @@ class Delete(unittest.TestCase):
         self.assertIn("ambiguous", str(cm.exception))
 
 
+class DeleteRecord(unittest.TestCase):
+
+    """--- delete @X@ removes a whole record; refused while any
+    line outside the block still points at the xref."""
+
+    def test_delete_unreferenced(self):
+        t, ch = apply("--- delete @I3@\n")
+        self.assertNotIn("@I3@", t)
+        self.assertIn("deleted record @I3@", ch)
+
+    def test_delete_referenced_refuses(self):
+        with self.assertRaises(edit.PatchError) as cm:
+            apply("--- delete @I2@\n")
+        self.assertIn("still referenced", str(cm.exception))
+
+    def test_delete_after_redirect(self):
+        t, ch = apply(
+            "--- @F1@\nreplace HUSB\n  old @I2@\n  new @I1@\n"
+            "--- delete @I2@\n")
+        self.assertNotIn("@I2@", t)
+        self.assertIn("HUSB @I1@", t)
+
+    def test_delete_missing_record_refuses(self):
+        with self.assertRaises(edit.PatchError) as cm:
+            apply("--- delete @I99@\n")
+        self.assertIn("no such record", str(cm.exception))
+
+
+class AddQuotedAndAnchor(unittest.TestCase):
+
+    """add with a quoted value is verbatim (commas and spaces);
+    child values keep alignment spaces beyond the separating one;
+    `before` may name another tag when no same-tag value matches."""
+
+    def test_quoted_value_keeps_commas(self):
+        t, ch = apply('--- @I3@\nadd NOTE "a, b, c"\n')
+        self.assertIn("1 NOTE a, b, c", t)
+
+    def test_quoted_value_with_aligned_children(self):
+        t, ch = apply(
+            '--- @I3@\nadd _TEX "book{S1,"\n'
+            '  CONT    author = {A},\n  CONT }\n')
+        self.assertIn("1 _TEX book{S1,", t)
+        self.assertIn("2 CONT    author = {A},", t)
+        self.assertIn("2 CONT }", t)
+
+    def test_add_before_other_tag(self):
+        t, ch = apply("--- @I1@\nadd NOTE x before CHAN\n")
+        i1 = t.split("0 @I2@")[0]
+        self.assertLess(i1.index("1 NOTE x"), i1.index("1 CHAN"))
+
+    def test_add_before_no_anchor_refuses(self):
+        with self.assertRaises(edit.PatchError) as cm:
+            apply("--- @I1@\nadd NOTE x before NOPE\n")
+        self.assertIn("cannot add", str(cm.exception))
+
+
 class Head(unittest.TestCase):
 
     def test_head_delete(self):

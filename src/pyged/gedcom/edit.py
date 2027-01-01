@@ -50,6 +50,10 @@ Stanza forms
       DATE 31 MAR 1777
     FAMC @F2942@
 
+    --- delete @S457@           delete the record outright; refused
+                                if any line outside it still points
+                                at the xref
+
 Operations
 ----------
 
@@ -57,11 +61,16 @@ replace TAG   replace the value of child line TAG; requires indented
               `old` and `new` lines; the old value must match exactly.
 replace-value replace the value of the target line itself (use when
               the event line carries a value, e.g. `1 DEAT Y`).
-add TAG ...   append a child line.  Comma-separated values add one
-              line each, in order.  `add TAG v before w` inserts the
-              new line(s) before an existing `TAG w` line instead of
-              appending.  Indented lines beneath the add become
-              children of the added line (indent step = one level).
+add TAG ...   append a child line.  A quoted value ("add TAG "v"")
+              is taken verbatim - commas, spaces and all; unquoted
+              values are comma-separated, adding one line each, in
+              order.  `add TAG v before w` inserts the new line(s)
+              before an existing `TAG w` line instead of appending
+              (w may also be another tag, e.g. CHAN - the insertion
+              anchors on that line).  Indented lines beneath the
+              add become children of the added line (indent step =
+              one level); spaces between a child's tag and value
+              beyond the separating one are preserved.
 delete TAG [VALUE]
               delete the child line(s) with TAG (matching VALUE
               when given).  In an explicit stanza a match is
@@ -210,6 +219,16 @@ class Patch(object):
             body = self._parse_body(lines[1:])
             return ("new", m.group(1), m.group(2), body)
 
+        m = re.match(r"delete (@[^@]+@)$", header)
+        if m:
+            if len(lines) > 1 and any(
+                    l.strip() and not l.startswith("#")
+                    for l in lines[1:]):
+                raise PatchError(
+                    f"record-deletion stanza takes no body: "
+                    f"{m.group(1)}")
+            return ("delete-record", m.group(1), None, None)
+
         if header == "HEAD":
             return ("mod", "HEAD", None,
                     self._parse_ops(lines[1:], "HEAD"))
@@ -306,11 +325,18 @@ class Patch(object):
         if bm:
             before = bm.group(1)
             vals = vals[:bm.start()].rstrip()
-        values = [v.strip() for v in vals.split(",")] if vals.strip() else [""]
+        if vals.startswith('"'):
+            # quoted value(s): verbatim, commas and spaces and all
+            values = re.findall(r'"([^"]*)"', vals)
+        else:
+            values = ([v.strip() for v in vals.split(",")]
+                      if vals.strip() else [""])
         return ("add", tag, values, before)
 
     def _parse_body(self, lines):
-        """Parse indented body into [(indent, TAG, value)] tuples."""
+        """Parse indented body into [(indent, TAG, value)] tuples.
+        Spaces between TAG and value beyond the separating one are
+        preserved, so aligned continuation values can be written."""
         out = []
         for l in lines:
             if l.startswith("#"):
@@ -319,9 +345,9 @@ class Patch(object):
             s = l.strip()
             if not s:
                 continue
-            parts = s.split(None, 1)
-            tag = parts[0]
-            val = parts[1] if len(parts) > 1 else ""
+            m = re.match(r"(\S+)(?: (.*))?$", s)
+            tag = m.group(1)
+            val = m.group(2) or ""
             out.append((indent, tag, val))
         return out
 
@@ -339,12 +365,32 @@ class Patch(object):
                     raise PatchError(f"record {xref} created twice")
                 seen_new.add(xref)
                 self._apply_new(gf, xref, a, b, changes)
+            elif kind == "delete-record":
+                self._apply_delete_record(gf, xref, changes)
             elif kind == "every":
                 self._apply_every(gf, a, b, changes)
             else:
                 self._apply_mod(gf, xref, a, b, changes,
                                 touch=(xref != "HEAD"))
         return changes
+
+    def _apply_delete_record(self, gf, xref, changes):
+        """Delete a record block outright.  Refused when any line
+        outside the block still points at the xref, so a merge must
+        redirect every citation before deleting the loser."""
+        if xref == "HEAD":
+            raise PatchError("cannot delete HEAD")
+        start, end = gf.block(xref)
+        for i, l in enumerate(gf.lines):
+            if start <= i < end:
+                continue
+            if xref in l:
+                raise PatchError(
+                    f"cannot delete {xref}: still referenced "
+                    f"by {l!r}")
+        del gf.lines[start:end]
+        gf._index()
+        changes.append(f"deleted record {xref}")
 
     def _all_events(self, gf, xref, tag):
         """All level-1 event lines with the tag, in file order."""
@@ -611,7 +657,10 @@ class Patch(object):
             ee = end
 
         if before is not None:
-            # find the anchor line among level-(base_level) TAG lines
+            # find the anchor line among level-(base_level) TAG
+            # lines: first a same-tag line whose value matches
+            # `before`; failing that, a line whose TAG is `before`
+            # (e.g. CHAN, so a new tag can be inserted before it)
             anchor = None
             lo = ei + 1 if ei is not None else start + 1
             hi = ee if ei is not None else end
@@ -620,6 +669,12 @@ class Patch(object):
                 if lev == base_level and t == tag and v == before:
                     anchor = i
                     break
+            if anchor is None:
+                for i in range(lo, hi):
+                    lev, t, _ = parse_ged_line(gf.lines[i])
+                    if lev == base_level and t == before:
+                        anchor = i
+                        break
             if anchor is None:
                 raise PatchError(
                     f"{xref}: cannot add {tag} before {before}: "
