@@ -1,0 +1,61 @@
+name: docs
+
+# API documentation from docstrings (issue 10), built with pdoc
+# and published to GitHub Pages.  The module list is explicit:
+# legacy modules are excluded because they are py3-broken
+# (import.py, gedcom/mkrecords.py, report/bibtex.py) or execute
+# at import time as scripts (mkgraph, mkline, mkreport,
+# mktexline) - see the repository issues for their disposition.
+#
+# One-time setup (owner): enable Pages with Source "GitHub
+# Actions" in the repository settings.
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pdoc
+        run: python -m pip install --quiet pdoc
+      - name: Build API documentation
+        run: >
+          PYTHONPATH=src pdoc
+          pyged.mkmarkdown pyged.reconstruct pyged.refresh
+          pyged.relate pyged.integrity pyged.mkpatch
+          pyged.gedcom.date pyged.gedcom.edit pyged.gedcom.errors
+          pyged.gedcom.events pyged.gedcom.gedcom
+          pyged.gedcom.matches pyged.gedcom.media
+          pyged.gedcom.notes pyged.gedcom.place
+          pyged.gedcom.records pyged.gedcom.yamlged
+          pyged.report.report pyged.report.tex
+          -o site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

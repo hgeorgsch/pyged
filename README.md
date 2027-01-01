@@ -154,6 +154,11 @@ Documentation and examples are generally long out of date. (**TODO**)
 If you want to use `pyged`, please get in touch and I'll see
 what I can do in terms of documentation.
 
+API documentation for the maintained modules (the vault
+pipeline and the gedcom library) is built from the docstrings
+by [pdoc](https://pdoc.dev) on every push to master and
+published to GitHub Pages; see `.github/workflows/docs.yml`.
+
 ## License
 
 All code is licensed under GPL v.3 or newer.
