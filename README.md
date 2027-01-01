@@ -41,6 +41,80 @@ follow consensus-or-conflict - never last-writer-wins.  The hot
 loop is rapid vault self-consistency (`refresh`); reconciling to
 the GEDCOM master is batch.
 
+## Working with the vault
+
+The editor loop has three layers; all commands run from the
+genealogy repository with `PYTHONPATH=.../pyged/src`:
+
+    # render the vault from the master (first time)
+    python3 -m pyged.mkmarkdown webtrees/hgs.ged -o markdown
+
+    # the editing hot loop: reconcile vault edits in place
+    python3 -m pyged.refresh markdown --check webtrees/hgs.ged
+
+    # prove the vault still mirrors the master
+    python3 -m pyged.reconstruct markdown --check webtrees/hgs.ged
+
+`refresh` is the day-to-day command: it loads the vault, applies
+hand edits (front matter, note bodies, inline shared-note
+copies), reconciles every INDI-FAM link (establishment and
+removal propagate to the other side; role conflicts, dangling
+pointers and genuinely ambiguous edits abort with nothing
+written), re-renders changed pages and writes the updated
+GEDCOM.  `--check MASTER` additionally reports drift against the
+master (the three-way base that makes link edits unambiguous);
+`--repair-links` fixes one-sided links inherited from the master
+(refresh itself only reports them - record creation is not its
+job).  One-sided links are errors by policy.
+
+`relate` establishes relationships and writes both sides
+directly:
+
+    python3 -m pyged.relate marry markdown @I1@ @I2@
+    python3 -m pyged.relate child markdown @F2942@ @I6481@
+    python3 -m pyged.relate child markdown @I2488@ @I9999@ \
+        --new 'Given /Surname/'
+
+`marry` couples two persons (a new family unless they already
+are one); `child` links a child to a family, or to a parent via
+their single spouse family (created when there is none);
+`--new` creates a missing child as a stub; `--dry-run` validates
+and prints without writing.
+
+Master-side edits go through the verified patch pipeline
+(`mkpatch`), never by hand.  A patch card is a text file of
+stanzas; `mkpatch` applies it to the GEDCOM and reports every
+change:
+
+    --- @F2942@ MARR
+    replace DATE 15 FEB 1873 15 FEB 1776
+    add SOUR @S751@
+
+    --- @I666@
+    add FAMC @X3023@
+
+    --- new @I10270@ INDI
+    NAME New /Person/
+    SEX F
+
+Stanza headers address a record (`--- @X@`), an event
+(`--- @X@ MARR`), the HEAD record (`--- HEAD`), or a sweep over
+every record (`--- every CHAN`).  Operations are `replace TAG
+OLD NEW`, `add TAG VALUE [before TAG]` (with indented lines as
+nested children), `replace-value OLD NEW` (event stanza, edits
+the event line itself), and `delete TAG [VALUE]` (all matches
+without a value; the unique match with one; in an event stanza
+the whole event subtree is searched).  Explicit stanzas refuse
+when nothing matches; sweeps are lenient and never touch CHAN
+(mechanical cleanup keeps historical change dates).  Stanzas
+record what they changed in the change log, and every touched
+record gets an updated CHAN (except HEAD and sweeps).
+
+The proofs are executable: `python3 -m unittest discover -s
+src/pyged/tests -t src` runs the suite that pins the criterion -
+roundtrip on a synthetic vault, referential integrity, relate
+behaviour, shared-note consensus, and the patch language.
+
 ## Documentation and Examples
 
 + Documentation under `docs/`
