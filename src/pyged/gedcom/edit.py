@@ -62,11 +62,21 @@ add TAG ...   append a child line.  Comma-separated values add one
               new line(s) before an existing `TAG w` line instead of
               appending.  Indented lines beneath the add become
               children of the added line (indent step = one level).
+delete TAG [VALUE]
+              delete the child line(s) with TAG (matching VALUE
+              when given).  In an explicit stanza a match is
+              required or the patch is refused; in an `every`
+              sweep, records without a match are skipped.
+
+Stanza headers may also address the HEAD record (`--- HEAD`) or
+sweep every record (`--- every <TAG>` applies the stanza body to
+the level-1 <TAG> event of every record that has one).
 
 For `new` stanzas the body is written verbatim below the record
 header; body indent 0 gives level 1, each indent step adds a level.
 The CHAN record of every modified or created record is updated
-automatically.
+automatically - except in `every` sweeps (mechanical cleanup
+keeps the historical change dates) and for HEAD.
 """
 
 import re
@@ -102,6 +112,7 @@ class GedcomFile(object):
             self.lines.pop()
         self.blocks = {}
         self.trlr = None
+        self.head = None
         self._index()
 
     def _index(self):
@@ -110,6 +121,8 @@ class GedcomFile(object):
             if l.startswith("0 "):
                 if xref is not None:
                     self.blocks[xref] = (start, i)
+                if l.startswith("0 HEAD"):
+                    self.head = i
                 m = re.match(r"^0 (@[^@]+@) (\S+)", l)
                 if m:
                     xref, start = m.group(1), i
@@ -125,6 +138,15 @@ class GedcomFile(object):
         return self.newline.join(self.lines) + self.newline
 
     def block(self, xref):
+        if xref == "HEAD":
+            if self.head is None:
+                raise PatchError("no HEAD record")
+            end = len(self.lines)
+            for i in range(self.head + 1, len(self.lines)):
+                if self.lines[i].startswith("0 "):
+                    end = i
+                    break
+            return (self.head, end)
         if xref not in self.blocks:
             raise PatchError(f"no such record: {xref}")
         return self.blocks[xref]
@@ -188,12 +210,25 @@ class Patch(object):
             body = self._parse_body(lines[1:])
             return ("new", m.group(1), m.group(2), body)
 
+        if header == "HEAD":
+            return ("mod", "HEAD", None,
+                    self._parse_ops(lines[1:], "HEAD"))
+
+        m = re.match(r"every (\S+)$", header)
+        if m:
+            return ("every", None, m.group(1),
+                    self._parse_ops(lines[1:], "every " + m.group(1)))
+
         m = re.match(r"(@[^@]+@)(?: (\S+))?$", header)
         if not m:
             raise PatchError(f"bad stanza header: {header!r}")
         xref, event = m.group(1), m.group(2)
+        return ("mod", xref, event, self._parse_ops(lines[1:], xref))
+
+    def _parse_ops(self, lines, where):
+        """Parse the operation lines of a stanza body."""
         ops = []
-        i = 1
+        i = 0
         while i < len(lines):
             l = lines[i]
             if l.startswith("#"):
@@ -214,7 +249,7 @@ class Patch(object):
                         j += 1
                     if old is None or new is None:
                         raise PatchError(
-                            f"replace {tag} without old/new in {xref}")
+                            f"replace {tag} without old/new in {where}")
                     ops.append(("replace", tag, old, new))
                     i = j
                 elif kw == "replace-value":
@@ -229,11 +264,20 @@ class Patch(object):
                         j += 1
                     if old is None or new is None:
                         raise PatchError(
-                            f"replace-value without old/new in {xref}")
+                            f"replace-value without old/new in {where}")
                     ops.append(("replace-value", old, new))
                     i = j
                 elif kw == "add":
                     ops.append(self._parse_add(l))
+                    i += 1
+                elif kw == "delete":
+                    rest = l.split(None, 1)
+                    if len(rest) < 2 or not rest[1].strip():
+                        raise PatchError(
+                            f"delete requires a tag in {where}")
+                    bits = rest[1].split(None, 1)
+                    value = bits[1].strip() if len(bits) > 1 else None
+                    ops.append(("delete", bits[0], value))
                     i += 1
                 else:
                     raise PatchError(f"unknown operation: {l!r}")
@@ -241,7 +285,7 @@ class Patch(object):
                 # continuation of a preceding add: nested child lines
                 ops.append(("add-nested", self._parse_body([l])))
                 i += 1
-        return ("mod", xref, event, ops)
+        return ops
 
     def _parse_add(self, l):
         rest = l.split(None, 1)[1] if len(l.split(None, 1)) > 1 else ""
@@ -286,9 +330,31 @@ class Patch(object):
                     raise PatchError(f"record {xref} created twice")
                 seen_new.add(xref)
                 self._apply_new(gf, xref, a, b, changes)
+            elif kind == "every":
+                self._apply_every(gf, a, b, changes)
             else:
-                self._apply_mod(gf, xref, a, b, changes)
+                self._apply_mod(gf, xref, a, b, changes,
+                                touch=(xref != "HEAD"))
         return changes
+
+    def _apply_every(self, gf, event, ops, changes):
+        """Apply a stanza body to the level-1 event of every record
+        that has one.  Delete ops are lenient (records without a
+        match are skipped); nothing else is changed in a record
+        that has nothing to delete - in particular CHAN is not
+        touched (mechanical cleanup keeps historical dates)."""
+        n = 0
+        for xref in sorted(gf.blocks):
+            try:
+                gf.event(xref, event)
+            except PatchError:
+                continue
+            before = len(changes)
+            self._apply_mod(gf, xref, event, ops, changes,
+                            touch=False, lenient=True)
+            if len(changes) > before:
+                n += 1
+        changes.append(f"(every {event}): {n} record(s) changed")
 
     def _chan_time(self):
         now = datetime.datetime.now()
@@ -335,7 +401,8 @@ class Patch(object):
         gf._index()
         changes.append(f"{xref}: new {rtype} record ({len(out)-1} lines)")
 
-    def _apply_mod(self, gf, xref, event, ops, changes):
+    def _apply_mod(self, gf, xref, event, ops, changes, touch=True,
+                   lenient=False):
         i = 0
         while i < len(ops):
             op = ops[i]
@@ -368,12 +435,62 @@ class Patch(object):
                 self._do_add(gf, xref, event, tag, values, before,
                              children, changes)
                 i = j
+            elif op[0] == "delete":
+                _, tag, value = op
+                self._do_delete(gf, xref, event, tag, value, changes,
+                                lenient=lenient)
+                i += 1
             elif op[0] == "add-nested":
                 raise PatchError(f"nested lines without add in {xref}")
             else:
                 raise PatchError(f"unknown op {op[0]!r}")
 
-        self._touch_chan(gf, xref, changes)
+        if touch:
+            self._touch_chan(gf, xref, changes)
+
+    def _do_delete(self, gf, xref, event, tag, value, changes,
+                   lenient=False):
+        """Delete line(s) with TAG (matching VALUE when given).
+        In an event stanza the whole event subtree is searched (the
+        tag may be nested, e.g. CHAN > DATE > _WT_USER); in a bare
+        record stanza only direct children.  Without a value all
+        matches are deleted; with a value the match must be unique.
+        Lenient mode (every sweeps) skips silently when there is
+        nothing to delete."""
+        start, end = gf.block(xref)
+        nested = False
+        if event:
+            ei, elevel = gf.event(xref, event)
+            ee = gf.event_end(ei, elevel)
+            lo, hi = ei + 1, ee
+            nested = True
+        else:
+            lo, hi = start + 1, end
+        hits = []
+        for i in range(lo, hi):
+            lev, t, v = parse_ged_line(gf.lines[i])
+            if t != tag or (value is not None and v != value):
+                continue
+            if (nested and lev > elevel) or (not nested and lev == 1):
+                hits.append((i, v))
+        if not hits:
+            if lenient:
+                return
+            raise PatchError(
+                f"{xref}{' ' + event if event else ''}: "
+                f"no {tag} to delete")
+        if value is not None and len(hits) > 1:
+            raise PatchError(
+                f"{xref}{' ' + event if event else ''}: "
+                f"ambiguous {tag} = {value!r}")
+        for i, _ in reversed(hits):
+            gf.lines.pop(i)
+        gf._index()
+        changes.append(
+            f"{xref}{' ' + event if event else ''}: "
+            f"deleted {tag}"
+            + (f" {hits[0][1]!r}" if len(hits) == 1
+               else f" x{len(hits)}"))
 
     def _do_replace(self, gf, xref, event, tag, old, new, changes):
         start, end = gf.block(xref)
