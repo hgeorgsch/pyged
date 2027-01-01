@@ -153,6 +153,27 @@ def media_vault(ged_text=MEDIA_GED, only=None, subdir="mvault"):
 
 
 
+# A report fixture: citations on events (the @misc BibTeX path
+# via S1, the _TEX path via S2) and a three-person direct line.
+REPORT_GED = TINY_GED.replace(
+    "2 DATE 1 JAN 1900",
+    "2 DATE 1 JAN 1900\r\n2 SOUR @S1@\r\n3 PAGE page:17", 1
+).replace(
+    "1 MARR\r\n2 DATE 2 FEB 1899",
+    "1 MARR\r\n2 DATE 2 FEB 1899\r\n2 SOUR @S2@\r\n3 PAGE page:1900", 1
+).replace(
+    "0 TRLR",
+    "0 @S2@ SOUR\r\n"
+    "1 TITL Test Book\r\n"
+    "1 _TEX book{S2,\r\n"
+    "2 CONT     author = {A. Author},\r\n"
+    "2 CONT      title = {Test Book},\r\n"
+    "2 CONT       year = 2020,\r\n"
+    "2 CONT }\r\n"
+    "0 TRLR"
+)
+
+
 # Scratch directory for test artifacts: /tmp/opencode when it
 # exists (the local sandbox), else the system default (CI runners).
 SCRATCH = "/tmp/opencode" if os.path.isdir("/tmp/opencode") else None

@@ -1,4 +1,4 @@
-#16i-*- coding: utf-8 -*-
+#-*- coding: utf-8 -*-
 # $Id: report.py 768 2011-08-01 19:09:45Z georg $
 
 """

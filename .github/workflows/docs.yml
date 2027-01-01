@@ -2,10 +2,11 @@ name: docs
 
 # API documentation from docstrings (issue 10), built with pdoc
 # and published to GitHub Pages.  The module list is explicit:
-# legacy modules are excluded because they are py3-broken
-# (import.py, gedcom/mkrecords.py, report/bibtex.py) or execute
-# at import time as scripts (mkgraph, mkline, mkreport,
-# mktexline) - see the repository issues for their disposition.
+# the remaining legacy modules are excluded because they are
+# py3-broken (import.py, gedcom/mkrecords.py) or still execute
+# at import time as scripts (pyged.import) - see #24.  The
+# report drivers (mkreport, mktexline, mkline, mkgraph) are
+# proper modules since #29 and documented.
 #
 # One-time setup (owner): enable Pages with Source "GitHub
 # Actions" in the repository settings.
@@ -39,12 +40,14 @@ jobs:
           PYTHONPATH=src pdoc
           pyged.mkmarkdown pyged.reconstruct pyged.refresh
           pyged.relate pyged.integrity pyged.mkpatch
+          pyged.mkreport pyged.mktexline pyged.mkline pyged.mkgraph
           pyged.gedcom.date pyged.gedcom.edit pyged.gedcom.errors
           pyged.gedcom.events pyged.gedcom.gedcom
           pyged.gedcom.matches pyged.gedcom.media
           pyged.gedcom.notes pyged.gedcom.place
           pyged.gedcom.records pyged.gedcom.yamlged
           pyged.report.report pyged.report.tex
+          pyged.report.directline pyged.report.graph
           -o site
       - uses: actions/upload-pages-artifact@v3
         with:

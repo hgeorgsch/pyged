@@ -12,7 +12,7 @@ import codecs
 def bib_escape(x):
    return x.replace( "&", " and " )
 def char_escape(x):
-   return x.replace( "&", "\\&" ).replace( "%", "\\%" ).replace( "_", "\\_" ).replace( "#", "\\#" ).replace( ". ", ".\\ " ).replace( u"død", u"$\dagger$" )
+   return x.replace( "&", "\\&" ).replace( "%", "\\%" ).replace( "_", "\\_" ).replace( "#", "\\#" ).replace( ". ", ".\\ " ).replace( u"død", u"$\\dagger$" )
 def url_escape(x):
    if hasattr(x, 'replace' ):
        return x.replace( "#", "\\#" ).replace( "%", "\\%" ) ;
@@ -26,10 +26,12 @@ class texBuilder(object):
    bibstyle = "plain"
    newperiod = True
    newsentence = False
-   def __init__(self,file,title=""):
+   def __init__(self,file,title="",author=None,graphicspath=None):
       self._sectiontype = "section"
       self._parsefilename(file)
       self.title = title
+      if author: self.author = author
+      self.graphicspath = graphicspath
 
    def _parsefilename(self,file):
       f = file.split( "." )
@@ -39,17 +41,24 @@ class texBuilder(object):
       self.bibfile = codecs.open( bf + ".bib", "w", "UTF-8" )
       self.basename = bf
 
+   def _write_graphicspath(self):
+      """Let \\includegraphics find the media files (the FILE paths
+      in the GEDCOM are relative to the media directory)."""
+      if self.graphicspath:
+         self.file.write( u"\\graphicspath{{%s/}}\n" % (self.graphicspath,) )
+
    def preamble(self,h=None,preamble=None):
        if preamble: self.file.write( preamble )
        else: self.file.write(
             u"\\documentclass[combine,nynorsk,pdftex,twocolumn,10pt,oneside]{scrartcl}\n"
             + u"\\pagestyle{myheadings}\n\n"
             + u"\\usepackage{" + self.llpackage + "}\n"
-            + u"\\xdef\AncDec{Ancestors}\n\n"
+            + u"\\xdef\\AncDec{Ancestors}\n\n"
             + u"\\begin{document}\n\n"
             + u"\\author{" + self.author + "}\n"
             + u"\\title{" + h + "}\n"
             + u"\\maketitle\n" )
+       self._write_graphicspath()
 
    def postamble(self,txt=None):
       """
@@ -64,8 +73,7 @@ class texBuilder(object):
          self.file.write( "\\end{document}\n" )
       self.file.close()
       self.bibfile.close()
-   def put_url(self,url,text="link"): 
-       print(url)
+   def put_url(self,url,text="link"):
        url = url_escape(url)
        self.file.write( "\\href{%s}{%s}" % (url,text,) )
    def put_cite(self,ref,page=None,media=[],quot=[],fq=[]): 
@@ -148,7 +156,7 @@ class texBuilder(object):
    def put_foot_e(self): 
       self.file.write( "}\n" )
    def put_dagger(self):
-      self.file.write( "$\\dagger" )
+      self.file.write( "$\\dagger$" )
    def end_paragraph(self):
       self.file.write( "\n\n" )
       self.newperiod = True
@@ -216,19 +224,20 @@ class texBuilder(object):
       self.file.write( "\\end{abstract}\n" )
 
 def makeBibtexMisc( xref, author=None, title=None, url=None, publication=None, notes=None, media=[] ):
-      r = "@misc{" + xref + ",\n" 
+      key = xref.strip("@")   # BibTeX keys are xrefs without @
+      r = "@misc{" + key + ",\n"
       if author != None:
          r += "  author = {" + bib_escape(author) + "},\n"
       if title != None:
          r += "   title = {{" +  char_escape(title) + "}},\n"
-      if publication != None: n = char_escape(publication) 
+      if publication != None: n = char_escape(publication)
       else: n = ""
       n += "".join( media )
       if n: r += "  note = {" + n + "},\n"
       if url != None:
          r += "     url = {" + url + "},\n"
       # TODO: Handle notes and URL
-      r += "}\n" 
+      r += "}\n"
       return r
 def makeBibtex( source ):
     bibtex = source.children_single_tag( "_TEX" )
@@ -250,15 +259,24 @@ def capFirst(s):
     else: return s[0].capitalize() + s[1:]
 
 class texChapterBuilder(texBuilder):
-   def __init__(self,file,title="",headertype="chapter"):
+   def __init__(self,file,title="",headertype="chapter",
+                author=None,graphicspath=None):
       self._sectiontype = "section"
       self._parsefilename(file)
       self.title = title
       self.headertype = headertype
       if headertype != "chapter": self._sectiontype = "subsection"
+      if author: self.author = author
+      self.graphicspath = graphicspath
    def preamble(self,h=None):
        if h:
           self.file.write( u"\\" + self.headertype + "{" + h + "}\n")
+       if self.graphicspath:
+          # \graphicspath is preamble-only; a chapter file ends up in
+          # the document body, so leave it as a hint for the parent
+          # document's preamble instead of breaking the build
+          self.file.write( u"%% \\graphicspath{{%s/}}\n"
+                           % (self.graphicspath,) )
 
    def postamble(self):
       """

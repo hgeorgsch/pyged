@@ -139,6 +139,53 @@ src/pyged/tests -t src` runs the suite that pins the criterion -
 roundtrip on a synthetic vault, referential integrity, relate
 behaviour, shared-note consensus, and the patch language.
 
+## LaTeX reports
+
+Beside the vault, pyged generates targeted narrative LaTeX
+reports from the same GEDCOM (issue #29).  All commands are
+modules (`python3 -m pyged.<tool>`); nothing is installed onto
+the path:
+
+```sh
+# ancestor table (stamtavle) for one person, 5 generations
+python3 -m pyged.mkreport -i webtrees/hgs.ged -I @I666@ -N 5
+
+# descendants report / listed individuals
+python3 -m pyged.mkreport -i ... -I @I1@ -D
+python3 -m pyged.mkreport -i ... -m @I1@ @I2@
+
+# the direct line between two people, with biographies
+python3 -m pyged.mktexline -i ... -I @I1@ -T @I9776@ -b
+
+# the same line as plain text
+python3 -m pyged.mkline -i ... -I @I1@ -T @I9776@
+
+# TikZ pedigree/descendant graphs (compile with LuaLaTeX)
+python3 -m pyged.mkgraph -i ... -I @I666@ -N 4
+```
+
+The report drivers take `--author` (title page) and
+`--media-dir` (default: `media` next to the GEDCOM, like
+mkmarkdown; `'none'` disables) which puts a `\graphicspath` in
+the preamble so the media records' FILE paths resolve; images
+follow the same `_USE` curation switch as the vault.  Reports
+cite sources as `\cite{<xref>}` and emit a matching `.bib`
+alongside the `.tex` - keys are the bare xrefs, consistent with
+the `_TEX` entries in the master.
+
+The output uses the repo's own `llbook` LaTeX package; compile
+with
+
+```sh
+TEXINPUTS=.../pyged/texinputs: pdflatex report.tex
+bibtex report && pdflatex report.tex && pdflatex report.tex
+```
+
+Graph output (`mkgraph`) needs `lualatex` instead (TikZ graph
+drawing).  Chapters and sections (`mkreport -c` / `-s`) are
+fragments for a parent document: the `\graphicspath` hint is
+written as a comment to move into the parent's preamble.
+
 ## Large site builds
 
 Rendering the full site with quarto runs one pandoc conversion
