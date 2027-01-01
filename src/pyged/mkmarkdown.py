@@ -351,7 +351,9 @@ EVENT_LABELS = {
 }
 
 
-def event_text(label, ev, xref, tag):
+def event_text(label, ev, xref, tag, extra=None):
+    """One fact line; extra extends the anchor (owning family xref
+    for family events rendered on a person page)."""
     date = norw_date(ev.children_single_val("DATE"))
     place = clean_place(ev.children_single_val("PLAC"))
     bits = [label + ":"] if label else []
@@ -360,7 +362,23 @@ def event_text(label, ev, xref, tag):
     if place:
         bits.append("i " + place if date else place)
     txt = " ".join(bits) if bits else label
-    return f"{txt} <!-- {pref(xref)}:{tag} -->{line_citations(ev)}"
+    anchor = f"{pref(xref)}:{tag}" + (f":{extra}" if extra else "")
+    return f"{txt} <!-- {anchor} -->{line_citations(ev)}"
+
+
+def child_born(c):
+    """Derived birth text for a child line (display only; the data
+    lives in the child's own record)."""
+    for ev in c.children_tags("BIRT"):
+        d = norw_date(ev.children_single_val("DATE"))
+        p = clean_place(ev.children_single_val("PLAC"))
+        if d and p:
+            return f"fødd {d} i {p}"
+        if d:
+            return f"fødd {d}"
+        if p:
+            return f"fødd i {p}"
+    return None
 
 
 def person_page(g, ind, yrec, bodymap):
@@ -401,7 +419,21 @@ def person_page(g, ind, yrec, bodymap):
 
     # Facts
     facts = []
-    for tag in ("BIRT", "CHR", "BAPM", "ADOP", "DEAT", "BURI", "CREM"):
+    for tag in ("BIRT", "CHR", "BAPM", "ADOP"):
+        for ev in ind.children_tags(tag):
+            facts += wrap_disp("- " + event_text(
+                EVENT_LABELS[tag], ev, x, tag))
+    # Family events are derived display: the data lives in the
+    # family records, edits happen on the family pages.  The
+    # anchor carries the owning family.
+    spfams = [f for f in ind.families()]
+    for fam in spfams:
+        for tag in ("MARR", "ENGA", "DIV", "DIVF", "ANUL"):
+            for ev in fam.children_tags(tag):
+                facts += wrap_disp("- " + event_text(
+                    FAM_EVENT_LABELS[tag], ev, x, tag,
+                    extra=pref(fam.xref())))
+    for tag in ("DEAT", "BURI", "CREM"):
         for ev in ind.children_tags(tag):
             facts += wrap_disp("- " + event_text(
                 EVENT_LABELS[tag], ev, x, tag))
@@ -442,7 +474,6 @@ def person_page(g, ind, yrec, bodymap):
 
     # Families
     pfams = ind.parent_families()
-    spfams = [f for f in ind.families()]
     if pfams or spfams:
         out.append("## Familier")
         out.append("")
@@ -470,7 +501,7 @@ def person_page(g, ind, yrec, bodymap):
             for c in fam.children():
                 cy = c.birth_year()
                 out += wrap_disp(f"  - {plink(c)}"
-                                 f" ({cy if cy else '?'})"
+                                 f" ({child_born(c) or (cy if cy else '?')})"
                                  f" <!-- {pref(c.xref())}:FAMC:"
                                  f"{pref(fam.xref())} -->", cont="    ")
         out.append("")
@@ -531,7 +562,8 @@ def family_page(g, fam, yrec, bodymap):
         out.append("")
         for c in kids:
             cy = c.birth_year()
-            out += wrap_disp(f"- {plink(c)} ({cy if cy else '?'})"
+            out += wrap_disp(f"- {plink(c)} "
+                             f"({child_born(c) or (cy if cy else '?')})"
                              f" <!-- {pref(c.xref())}:CHIL -->")
         out.append("")
 
