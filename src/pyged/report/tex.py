@@ -76,6 +76,7 @@ class texBuilder(object):
       else: 
          ps = ""
       s = "".join( ms )
+      ref = ref.strip("@")   # BibTeX keys are xrefs without @
       if not ps:
          texstring = " \\cite{%s}" % (ref,)
       elif len(ps) < 20:
