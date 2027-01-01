@@ -139,6 +139,12 @@ The wrapper needs the path to quarto's bundled pandoc in
 `/opt/quarto`.  Do not run heavy CPU work in parallel with a
 full render.
 
+Quarto's own runtime (deno) has shown the same nondeterministic
+segfault behaviour when preparing large projects for `quarto
+preview` (crashes twice, then serves fine on the third run);
+retry the preview command when it dies during "Preparing to
+preview".
+
 ## Documentation and Examples
 
 + Documentation under `docs/`
