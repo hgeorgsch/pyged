@@ -17,6 +17,30 @@ Several changes have been made to the parser, with an object
 oriented data model mirroring the GEDCOM model.
 It still only recognises a subset of GEDCOM 5.5 tags.
 
+## Design criterion: the vault is a faithful GEDCOM editor
+
+The markdown vault (`mkmarkdown`/`reconstruct`/`refresh`) is not a
+rendered view of a GEDCOM file - the two are representations of
+one database, and editing either must stay lossless.  "Faithful"
+is defined operationally and enforced by proofs, not by intention:
+
+1. **No model conversion** - a page's YAML front matter *is* the
+   GEDCOM record, order-preserving and duplicate-safe.
+2. **No silent loss or normalization** - record ordering, dialect
+   and custom tags ride through verbatim; nothing is "tidied".
+3. **Byte-exact reconstruction** - `reconstruct --check` proves
+   the vault rebuilds the canonical master exactly.
+4. **Standard-YAML equivalence** - front matter parses to the
+   same data under any standard YAML parser (verified with
+   PyYAML across all 20k+ pages).
+
+Consequence for all future work: every feature that edits or
+transforms data must preserve these invariants.  Values with
+several homes (e.g. a shared note rendered on several pages)
+follow consensus-or-conflict - never last-writer-wins.  The hot
+loop is rapid vault self-consistency (`refresh`); reconciling to
+the GEDCOM master is batch.
+
 ## Documentation and Examples
 
 + Documentation under `docs/`
