@@ -30,6 +30,41 @@ from .gedcom import Gedcom
 from .gedcom import yamlged
 
 
+def rewrite_vault(head, records, vault, master=None, check=None):
+    """Emit records in memory and re-render the vault (shared by
+    refresh and relate).  Master is the optional drift base; check
+    its path for the drift report."""
+    text = yamlged.emit_gedcom(head, records)
+    yhead, yrecs = yamlged.parse_gedcom(text)
+
+    # pyged's record objects come from a GEDCOM source; write the
+    # in-memory text to a scratch file (same data, master untouched)
+    fd, tmp = tempfile.mkstemp(suffix=".ged")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        g = Gedcom(tmp)
+        mkmarkdown.render_vault(g, yhead, yrecs, vault)
+    finally:
+        os.unlink(tmp)
+
+    print(f"refresh: {len(records)} records, "
+          f"{mkmarkdown.STATS['written']} pages written, "
+          f"{mkmarkdown.STATS['unchanged']} unchanged")
+
+    if master is not None:
+        diffs = [x for x in sorted(set(master) | set(records))
+                 if x not in master or x not in records
+                 or not yamlged.record_tree_equal(master[x], records[x])]
+        if diffs:
+            shown = ", ".join(diffs[:10]) + (" ..." if len(diffs) > 10
+                                             else "")
+            print(f"drift vs {check}: {len(diffs)} record(s) "
+                  f"({shown}); reconstruct --check for details")
+        else:
+            print(f"in sync with {check}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Make the markdown vault self-consistent.")
@@ -59,35 +94,7 @@ def main(argv=None):
         return 1
     for kind, msg in report:
         print("%s: %s" % (kind, msg))
-    text = yamlged.emit_gedcom(head, records)
-    yhead, yrecs = yamlged.parse_gedcom(text)
-
-    # pyged's record objects come from a GEDCOM source; write the
-    # in-memory text to a scratch file (same data, master untouched)
-    fd, tmp = tempfile.mkstemp(suffix=".ged")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
-            f.write(text)
-        g = Gedcom(tmp)
-        mkmarkdown.render_vault(g, yhead, yrecs, args.vault)
-    finally:
-        os.unlink(tmp)
-
-    print(f"refresh: {len(records)} records, "
-          f"{mkmarkdown.STATS['written']} pages written, "
-          f"{mkmarkdown.STATS['unchanged']} unchanged")
-
-    if master is not None:
-        diffs = [x for x in sorted(set(master) | set(records))
-                 if x not in master or x not in records
-                 or not yamlged.record_tree_equal(master[x], records[x])]
-        if diffs:
-            shown = ", ".join(diffs[:10]) + (" ..." if len(diffs) > 10
-                                             else "")
-            print(f"drift vs {args.check}: {len(diffs)} record(s) "
-                  f"({shown}); reconstruct --check for details")
-        else:
-            print(f"in sync with {args.check}")
+    rewrite_vault(head, records, args.vault, master, args.check)
     return 0
 
 
