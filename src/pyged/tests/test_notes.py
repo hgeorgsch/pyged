@@ -15,12 +15,13 @@ import unittest
 from pyged import refresh
 from pyged import integrity
 from pyged.tests.fixtures import ind
+from pyged.tests.fixtures import SCRATCH
 
 
 def setup_vault(persons=("@P1@",), note_text="old", mtimes=None):
     """A tmp vault with note/N1.md and person/Pn.md files whose
     mtimes are set from `mtimes` ({page-or-record: epoch})."""
-    vault = tempfile.mkdtemp(dir="/tmp/opencode", prefix="pgnote-")
+    vault = tempfile.mkdtemp(dir=SCRATCH, prefix="pgnote-")
     os.makedirs(os.path.join(vault, "note"))
     os.makedirs(os.path.join(vault, "person"))
     pages = {"<record>": "note/N1.md"}

@@ -62,6 +62,11 @@ TINY_GED = "\r\n".join([
 ])
 
 
+# Scratch directory for test artifacts: /tmp/opencode when it
+# exists (the local sandbox), else the system default (CI runners).
+SCRATCH = "/tmp/opencode" if os.path.isdir("/tmp/opencode") else None
+
+
 def ind(x, sex=None, famc=(), fams=(), extra=()):
     """An INDI record tree."""
     kids = []
@@ -91,7 +96,7 @@ def mini_vault(ged_text=TINY_GED, subdir="vault"):
     Returns (gedcom_path, vault_path, tmpdir) - the caller must
     keep tmpdir alive (or use the MiniVault context manager).
     """
-    tmp = tempfile.mkdtemp(dir="/tmp/opencode", prefix="pgtest-")
+    tmp = tempfile.mkdtemp(dir=SCRATCH, prefix="pgtest-")
     gpath = os.path.join(tmp, "master.ged")
     with open(gpath, "w", encoding="utf-8", newline="") as f:
         f.write(ged_text)
