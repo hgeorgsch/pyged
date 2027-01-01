@@ -23,6 +23,7 @@ import os
 import sys
 import tempfile
 
+from . import integrity
 from . import mkmarkdown
 from . import reconstruct
 from .gedcom import Gedcom
@@ -34,10 +35,30 @@ def main(argv=None):
         description="Make the markdown vault self-consistent.")
     ap.add_argument("vault", help="vault directory")
     ap.add_argument("--check", metavar="MASTER", default=None,
-                    help="print a drift summary against this GEDCOM")
+                    help="reconcile links against this GEDCOM and "
+                         "print a drift summary")
+    ap.add_argument("--repair-links", action="store_true",
+                    help="also repair one-sided links inherited "
+                         "from the master (establish the inverse)")
     args = ap.parse_args(argv)
 
+    master = None
+    if args.check:
+        with open(args.check, encoding="utf-8", newline="") as f:
+            mtext = f.read()
+        _, master = yamlged.parse_gedcom(mtext)
+
     head, records = reconstruct.load_vault(args.vault)
+    try:
+        _, report = integrity.reconcile(records, master,
+                                        repair=args.repair_links)
+    except integrity.ConflictError as e:
+        print("Conflict - nothing written:", file=sys.stderr)
+        for line in e.report:
+            print(line, file=sys.stderr)
+        return 1
+    for kind, msg in report:
+        print("%s: %s" % (kind, msg))
     text = yamlged.emit_gedcom(head, records)
     yhead, yrecs = yamlged.parse_gedcom(text)
 
@@ -56,13 +77,10 @@ def main(argv=None):
           f"{mkmarkdown.STATS['written']} pages written, "
           f"{mkmarkdown.STATS['unchanged']} unchanged")
 
-    if args.check:
-        with open(args.check, encoding="utf-8", newline="") as f:
-            mtext = f.read()
-        _, mrecs = yamlged.parse_gedcom(mtext)
-        diffs = [x for x in sorted(set(mrecs) | set(records))
-                 if x not in mrecs or x not in records
-                 or not yamlged.record_tree_equal(mrecs[x], records[x])]
+    if master is not None:
+        diffs = [x for x in sorted(set(master) | set(records))
+                 if x not in master or x not in records
+                 or not yamlged.record_tree_equal(master[x], records[x])]
         if diffs:
             shown = ", ".join(diffs[:10]) + (" ..." if len(diffs) > 10
                                              else "")
