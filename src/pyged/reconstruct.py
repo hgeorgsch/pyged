@@ -34,6 +34,8 @@ BODY_DIRS = ("person", "family", "source")
 
 NOTE_OPEN_RE = re.compile(r"^<!-- note (n\d+) -->$")
 NOTE_CLOSE_RE = re.compile(r"^<!-- /note (n\d+) -->$")
+COPY_OPEN_RE = re.compile(r"^<!-- copy src=(\w+) -->$")
+COPY_CLOSE_RE = re.compile(r"^<!-- /copy src=(\w+) -->$")
 TEXT_OPEN_RE = re.compile(r'^::: \{\.source-text id="(t\d+)"\}$')
 
 
@@ -107,8 +109,35 @@ def resolve_tree(nodes, notes, texts, where):
         resolve_tree(nd[2], notes, texts, where)
 
 
-def load_vault(vault):
-    """Read all records and the HEAD tree from a vault directory."""
+def collect_copies(body_text, where, copies):
+    """Gather inline shared-note copy blocks: copies[xref] gains
+    (where, value) pairs.  Display-only for reconstruct; refresh
+    reconciles edits to copies by consensus."""
+    lines = body_text.split("\n")
+    i = 0
+    n = len(lines)
+    while i < n:
+        m = COPY_OPEN_RE.match(lines[i])
+        if m:
+            buf = []
+            i += 1
+            while i < n and not COPY_CLOSE_RE.match(lines[i]):
+                buf.append(lines[i])
+                i += 1
+            if i >= n:
+                raise ValueError(f"{where}: unterminated copy of "
+                                  f"note {m.group(1)}")
+            copies.setdefault("@" + m.group(1) + "@", []).append(
+                (where, yamlged.body_lines_to_value(buf)))
+        i += 1
+
+
+def load_vault(vault, copies=None):
+    """Read all records and the HEAD tree from a vault directory.
+
+    With a copies dict, inline shared-note copies are gathered
+    into it (xref -> [(record-xref-of-page, value), ...]).
+    """
     records = {}
     for sub in PAGE_DIRS:
         d = os.path.join(vault, sub)
@@ -122,6 +151,8 @@ def load_vault(vault):
             xref = "@" + fm["xref"] + "@"
             if xref in records:
                 raise ValueError(f"duplicate record {xref} in vault")
+            if copies is not None and sub in BODY_DIRS:
+                collect_copies(body, xref, copies)
             rtype = fm["type"]
             root_value = fm.get("value", "")
             if "value" not in fm and rtype == "NOTE":

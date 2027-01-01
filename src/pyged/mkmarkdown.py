@@ -266,9 +266,21 @@ def notes_blocks(g, rec, bodymap, seen_notes):
             seen_notes.add(x)
             note = g.get_record(x)
             if note is not None:
-                text = note.value_cont().strip()
-                if text:
-                    blocks.append([ln for l in text.split("\n")
+                text = note.value_cont()
+                # Editable inline copy of a shared note - but only
+                # when the body encoding is exactly reversible, so
+                # an unedited copy always equals the record (no
+                # silent loss; same rule as note pages' body_safe).
+                # Non-reversible values (e.g. trailing newlines)
+                # stay display-only.
+                if text.strip() and yamlged.body_lines_to_value(
+                        yamlged.value_to_body_lines(text)) == text:
+                    blocks.append(
+                        [f"<!-- copy src={pref(x)} -->"]
+                        + yamlged.value_to_body_lines(text)
+                        + [f"<!-- /copy src={pref(x)} -->"])
+                elif text.strip():
+                    blocks.append([ln for l in text.strip().split("\n")
                                    for ln in wrap_disp(l)])
         else:
             blocks.append([ln for l in v.strip().split("\n")

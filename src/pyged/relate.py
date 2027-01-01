@@ -35,6 +35,7 @@ import sys
 from . import integrity
 from . import reconstruct
 from .gedcom import yamlged
+from . import refresh
 from .refresh import rewrite_vault
 
 
@@ -173,7 +174,8 @@ def main(argv=None):
                        help="validate and print, write nothing")
     args = ap.parse_args(argv)
 
-    head, records = reconstruct.load_vault(args.vault)
+    copies = {}
+    head, records = reconstruct.load_vault(args.vault, copies)
     report = []
     try:
         if args.cmd == "marry":
@@ -190,6 +192,8 @@ def main(argv=None):
         with open(args.check, encoding="utf-8", newline="") as f:
             _, master = yamlged.parse_gedcom(f.read())
     try:
+        report += refresh.note_consensus(records, copies, master,
+                                         args.vault)
         _, rep = integrity.reconcile(records, master)
     except integrity.ConflictError as e:
         print("Conflict - nothing written:", file=sys.stderr)

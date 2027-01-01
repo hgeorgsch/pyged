@@ -30,6 +30,161 @@ from .gedcom import Gedcom
 from .gedcom import yamlged
 
 
+def _mtime(path):
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+
+
+def note_consensus(records, copies, base, vault):
+    """Reconcile edits to inline shared-note copies.
+
+    Copies (<!-- copy src=N1 --> blocks) are editable aliases of a
+    note record's text; rendered copies always equal the record.
+    Copies and record together witness each other - consensus or
+    conflict, never last-writer-wins:
+
+    - all copies equal the record: stable.
+    - a lone deviant COPY (the other copies and the record agree):
+      the copy is the edit - it is propagated to the record and
+      so to every page.
+    - a lone deviant RECORD (all copies agree with each other):
+      who moved last decides.  File mtimes are the witness (the
+      side edited after the other wins); when mtimes cannot
+      order the edits, the master (last export, via --check)
+      decides - copies at the export state mean the record was
+      edited (record wins); record at the export state means the
+      copies were edited (copies win).
+    - deviants on both sides, or nothing can order the edits:
+      hard conflict, nothing written, pages named.
+
+    Returns report entries; mutates records.
+    """
+    PAGE_DIR = {"INDI": "person", "FAM": "family", "SOUR": "source"}
+
+    def where(p):
+        if p == "<record>":
+            return "the note page"
+        r = records.get(p)
+        d = PAGE_DIR.get(r[0], "?") if r is not None else "?"
+        return "%s/%s.md" % (d, p[1:-1])
+
+    def path_of(p):
+        return os.path.join(vault, where(p)) if p != "<record>" \
+            else os.path.join(vault, "note", xref[1:-1] + ".md")
+
+    report = []
+    for xref in sorted(copies):
+        rec = records.get(xref)
+        if rec is None or rec[0] != "NOTE":
+            raise integrity.ConflictError(
+                ["copy of a missing note %s; nothing written" % xref])
+        rval = rec[1]
+        entries = list(copies[xref])
+        if all(c == rval for _, c in entries):
+            continue
+        bval = base[xref][1] if (base is not None
+                                 and xref in base) else None
+
+        def conflict(lines):
+            raise integrity.ConflictError(
+                ["note %s: conflicting texts; nothing written" % xref]
+                + lines)
+
+        def record_wins():
+            report.append(("fixed", "note %s: record-side edit "
+                           "kept; copies follow" % xref))
+
+        def copies_win(val, pages):
+            rec[1] = val
+            report.append(("fixed", "note %s: edited on %s, "
+                           "propagated to the record"
+                           % (xref, ", ".join(where(p)
+                                              for p in pages))))
+
+        def mtime_order(pages):
+            """(record_newer, copies_newer) - exactly one may be
+            True; (False, False) means mtimes cannot order."""
+            npt = _mtime(path_of("<record>"))
+            cmts = [_mtime(path_of(p)) for p in pages]
+            if npt is None or None in cmts:
+                return (False, False)
+            if npt > max(cmts):
+                return (True, False)
+            if min(cmts) > npt:
+                return (False, True)
+            return (False, False)
+
+        # a single copy: mtime or the master can break the tie
+        if len(entries) == 1:
+            page, cval = entries[0]
+            rec_new, cp_new = mtime_order([page])
+            if rec_new:
+                record_wins()
+                continue
+            if cp_new:
+                copies_win(cval, [page])
+                continue
+            if bval is None:
+                conflict(["  the copy on %s differs from the "
+                          "record and nothing can order the "
+                          "edits; edit the note page note/%s.md "
+                          "to match, or run with --check"
+                          % (where(page), xref[1:-1])])
+            if cval == bval:
+                record_wins()
+                continue
+            if rval == bval:
+                copies_win(cval, [page])
+                continue
+            conflict(["  %s and the note page were both edited"
+                      % where(page)])
+
+        groups = {}
+        for p, c in entries:
+            groups.setdefault(c, []).append(p)
+        groups.setdefault(rval, []).append("<record>")
+        maj_val, maj_pages = max(groups.items(),
+                                 key=lambda kv: len(kv[1]))
+        deviants = [(v, ps) for v, ps in groups.items()
+                    if v != maj_val]
+
+        if len(maj_pages) >= 2 and len(deviants) == 1:
+            dval, dpages = deviants[0]
+            if "<record>" not in dpages:
+                # a lone deviant copy: it is the edit
+                copies_win(dval, dpages)
+                continue
+            # lone deviant record: who moved last?
+            rec_new, cp_new = mtime_order(
+                [p for p, _ in entries])
+            if rec_new:
+                record_wins()
+                continue
+            if cp_new:
+                copies_win(maj_val, [p for p, _ in entries])
+                continue
+            if bval is None:
+                conflict(["  all copies differ from the note page "
+                          "and nothing can order the edits; run "
+                          "with --check"])
+            if maj_val == bval:
+                record_wins()
+                continue
+            if dval == bval:
+                copies_win(maj_val, [p for p, _ in entries])
+                continue
+            conflict(["  the note page and all copies were edited"])
+
+        conflict(["  %s: %r"
+                  % (", ".join(where(p) for p in ps),
+                     v[:50] + "...") for v, ps in
+                  sorted(groups.items(),
+                         key=lambda kv: sorted(kv[1]))])
+    return report
+
+
 def rewrite_vault(head, records, vault, master=None, check=None):
     """Emit records in memory and re-render the vault (shared by
     refresh and relate).  Master is the optional drift base; check
@@ -83,10 +238,13 @@ def main(argv=None):
             mtext = f.read()
         _, master = yamlged.parse_gedcom(mtext)
 
-    head, records = reconstruct.load_vault(args.vault)
+    copies = {}
+    head, records = reconstruct.load_vault(args.vault, copies)
     try:
-        _, report = integrity.reconcile(records, master,
-                                        repair=args.repair_links)
+        report = note_consensus(records, copies, master, args.vault)
+        _, rep = integrity.reconcile(records, master,
+                                     repair=args.repair_links)
+        report += rep
     except integrity.ConflictError as e:
         print("Conflict - nothing written:", file=sys.stderr)
         for line in e.report:
