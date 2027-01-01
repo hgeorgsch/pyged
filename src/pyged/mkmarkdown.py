@@ -154,7 +154,9 @@ def record_page(xref, rec, label):
     display only (reconstruct never reads it for these pages).
     """
     rtype, root_value, children = rec
-    fm = ["---", f"xref: {pref(xref)}", f"type: {rtype}"]
+    fm = ["---",
+          "title: " + yamlged.scalar(f"{label} {pref(xref)}"),
+          f"xref: {pref(xref)}", f"type: {rtype}"]
     if root_value:
         yamlged.dump_value(root_value, 0, fm)
     fm.append("record:")
@@ -178,7 +180,9 @@ def note_page(xref, rec, label):
     the heading).  Unsafe values stay in the front matter.
     """
     rtype, root_value, children = rec
-    fm = ["---", f"xref: {pref(xref)}", f"type: {rtype}"]
+    fm = ["---",
+          "title: " + yamlged.scalar(f"{label} {pref(xref)}"),
+          f"xref: {pref(xref)}", f"type: {rtype}"]
     body_res = bool(root_value) and yamlged.body_safe(root_value)
     if root_value and not body_res:
         yamlged.dump_value(root_value, 0, fm)
@@ -640,6 +644,83 @@ def write_head(outdir, yhead):
         f.write("\n".join(fm + body))
 
 
+def write_quarto(outdir):
+    """Write _quarto.yml and quarto.css if they are missing.
+
+    Ownership = existence: once written (and committed), these files
+    are the user's; mkmarkdown never overwrites them.
+    """
+    p = os.path.join(outdir, "_quarto.yml")
+    if not os.path.exists(p):
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(QUARTO_YML)
+        print("_quarto.yml skrive (endre fritt; blir ikkje overskriven)")
+    p = os.path.join(outdir, "quarto.css")
+    if not os.path.exists(p):
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(QUARTO_CSS)
+        print("quarto.css skrive (endre fritt; blir ikkje overskriven)")
+
+
+QUARTO_YML = """\
+# Generert av pyged mkmarkdown; berre skrive når fila manglar.
+# Slett fila og kør mkmarkdown på nytt for å regenerere
+# standardoppsettet.  Endringar her blir aldri overskrivne.
+project:
+  type: website
+  render:
+    - "*.md"
+    - "!meta"
+website:
+  title: "Slektsarkivet"
+  navbar:
+    left:
+      - text: Forside
+        href: index.html
+      - text: Personar
+        href: list/personer.html
+      - text: Kjelder
+        href: list/kjelder.html
+    search: true
+  # Ikkje set site-url: nettstaden kan då flyttast til ei vilkårlig
+  # URL utan endringar.  Set han berre når adressa er fast.
+preview:
+  port: 4242
+  host: 127.0.0.1
+format:
+  html:
+    css: quarto.css
+"""
+
+QUARTO_CSS = """\
+/* Generert av pyged mkmarkdown; berre skrive når fila manglar. */
+
+/* ::: {.source-text} - transkribert kjeldetekst */
+.source-text {
+  background: #f7f7f4;
+  border-left: 3px solid #9db4d0;
+  padding: 0.4em 1em;
+}
+
+/* Vault-fences (::: {.todo}, {.story}, {.question}, ...) */
+.todo {
+  background: #fff8e1;
+  border-left: 3px solid #c77700;
+  padding: 0.4em 1em;
+}
+.story {
+  background: #f2f7ef;
+  border-left: 3px solid #7aa35c;
+  padding: 0.4em 1em;
+}
+.question {
+  background: #fdf0f0;
+  border-left: 3px solid #b04a4a;
+  padding: 0.4em 1em;
+}
+"""
+
+
 def write_index(g, outdir, inds, fams, srcs):
     """Write index.md, but only if the user does not own it yet."""
     path = os.path.join(outdir, "index.md")
@@ -895,6 +976,7 @@ def main(argv=None):
         write_lists(g, args.output, inds)
         write_head(args.output, yhead)
         write_index(g, args.output, inds, fams, srcs)
+        write_quarto(args.output)
 
     print(f"{len(inds)} personar, {len(fams)} familier, "
           f"{len(srcs)} kjelder skrivne til {args.output}/")
