@@ -57,6 +57,21 @@ python3 -m pyged.refresh markdown --check webtrees/hgs.ged
 python3 -m pyged.reconstruct markdown --check webtrees/hgs.ged
 ```
 
+Media records render as pages showing their artifact - images
+embed, Word documents as their extracted text and images, PDFs
+and other files as download links; source pages collect their
+OBJE artifacts under Vedlegg, and person/family pages embed
+photos (`_USE N` and non-photos stay links).  All of it is
+display-only body content, so the roundtrip proofs are
+unaffected.  The files are staged from the GEDCOM's media tree
+into `<vault>/media-files/` (gitignored; only what the rendered
+pages reference, write-if-changed, `--media-dir none` disables):
+
+```sh
+python3 -m pyged.mkmarkdown webtrees/hgs.ged -o markdown \
+    --media-dir webtrees/media      # the default
+```
+
 `refresh` is the day-to-day command: it loads the vault, applies
 hand edits (front matter, note bodies, inline shared-note
 copies), reconciles every INDI-FAM link (establishment and

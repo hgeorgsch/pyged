@@ -62,6 +62,97 @@ TINY_GED = "\r\n".join([
 ])
 
 
+# A media fixture: a photo (embedded on the person page), a hidden
+# photo (_USE N, linked but not embedded), a Word document attached
+# to the source, a PDF, and an external URL.  M1 also cites S1, so
+# the source page lists it under Tilknytta media.
+MEDIA_GED = TINY_GED.replace(
+    "1 FAMS @F1@\r\n1 NOTE @N1@\r\n0 @I2@",
+    "1 FAMS @F1@\r\n1 OBJE @M1@\r\n1 OBJE @M4@\r\n"
+    "1 NOTE @N1@\r\n0 @I2@"
+).replace(
+    "1 FAMS @F1@\r\n1 NOTE @N1@\r\n0 @I3@",
+    "1 FAMS @F1@\r\n1 OBJE @M2@\r\n1 OBJE @M3@\r\n2 _USE N\r\n"
+    "1 NOTE @N1@\r\n0 @I3@"
+).replace(
+    "1 TITL Test source",
+    "1 TITL Test source\r\n1 OBJE @M2@"
+).replace(
+    "0 TRLR",
+    "0 @M1@ OBJE\r\n"
+    "1 FILE photos/test1.jpg\r\n2 FORM jpg\r\n3 TYPE photo\r\n"
+    "2 TITL Testbilete\r\n1 SOUR @S1@\r\n"
+    "0 @M2@ OBJE\r\n"
+    "1 FILE docs/test2.docx\r\n2 FORM docx\r\n3 TYPE electronic\r\n"
+    "2 TITL Testdokument\r\n1 CHAN\r\n2 DATE 1 JAN 2020\r\n"
+    "0 @M3@ OBJE\r\n"
+    "1 FILE photos/test3.jpg\r\n2 FORM jpg\r\n3 TYPE photo\r\n"
+    "2 TITL Skjult bilet\r\n"
+    "0 @M4@ OBJE\r\n"
+    "1 FILE docs/test4.pdf\r\n2 FORM pdf\r\n3 TYPE document\r\n"
+    "2 TITL Testrapport\r\n"
+    "0 @M5@ OBJE\r\n"
+    "1 FILE https://example.com/pic.jpg\r\n2 FORM jpg\r\n"
+    "0 TRLR"
+)
+
+# A minimal 1x1 transparent PNG (the media tree needs real bytes,
+# valid enough for Quarto, but the renderer never decodes them).
+PNG_BYTES = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+    "1f15c4890000000d49444154789c626001000000ffff03000006000557"
+    "bfabd40000000049454e44ae426082")
+
+# A minimal Word document: two paragraphs, one embedded image.
+DOCX_XML = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/'
+    'wordprocessingml/2006/main"><w:body>'
+    '<w:p><w:r><w:t>Første avsnitt.</w:t></w:r></w:p>'
+    '<w:p><w:r><w:t>Andre avsnitt.</w:t></w:r></w:p>'
+    '</w:body></w:document>')
+
+
+def make_media_tree(path):
+    """Create the media directory MEDIA_GED's FILE paths resolve
+    against, including an unreferenced file staging must skip."""
+    import zipfile
+    os.makedirs(os.path.join(path, "photos"), exist_ok=True)
+    os.makedirs(os.path.join(path, "docs"), exist_ok=True)
+    with open(os.path.join(path, "photos", "test1.jpg"), "wb") as f:
+        f.write(PNG_BYTES)
+    with open(os.path.join(path, "photos", "test3.jpg"), "wb") as f:
+        f.write(PNG_BYTES)
+    with open(os.path.join(path, "photos", "unref.jpg"), "wb") as f:
+        f.write(PNG_BYTES)
+    with open(os.path.join(path, "docs", "test4.pdf"), "wb") as f:
+        f.write(b"%PDF-1.4 test\n")
+    with zipfile.ZipFile(os.path.join(path, "docs", "test2.docx"),
+                         "w") as z:
+        z.writestr("word/document.xml", DOCX_XML)
+        z.writestr("word/media/image1.png", PNG_BYTES)
+
+
+def media_vault(ged_text=MEDIA_GED, only=None, subdir="mvault"):
+    """Render a mini vault with media staging, as mkmarkdown main
+    does it.  Returns (gedcom_path, vault_path, media_path, tmpdir).
+    """
+    tmp = tempfile.mkdtemp(dir=SCRATCH, prefix="pgmedia-")
+    gpath = os.path.join(tmp, "master.ged")
+    with open(gpath, "w", encoding="utf-8", newline="") as f:
+        f.write(ged_text)
+    mdir = os.path.join(tmp, "media")
+    make_media_tree(mdir)
+    vault = os.path.join(tmp, subdir)
+    argv = [gpath, "-o", vault, "--media-dir", mdir]
+    if only:
+        argv += ["--only", only]
+    with contextlib.redirect_stdout(io.StringIO()):
+        mkmarkdown.main(argv)
+    return gpath, vault, mdir, tmp
+
+
+
 # Scratch directory for test artifacts: /tmp/opencode when it
 # exists (the local sandbox), else the system default (CI runners).
 SCRATCH = "/tmp/opencode" if os.path.isdir("/tmp/opencode") else None

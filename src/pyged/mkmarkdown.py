@@ -20,7 +20,9 @@ import argparse
 import os
 import re
 import sys
+from urllib.parse import quote
 
+from . import media as mediastore
 from .gedcom import Gedcom
 from .gedcom import yamlged
 from .gedcom.records import Individual, Family, Source, Note
@@ -226,6 +228,92 @@ def note_page(xref, rec, label):
     return "\n".join(fm + body).rstrip("\n") + "\n"
 
 
+# ------------------------------------------------------------- media pages
+
+def media_meta(rec):
+    """(file, form, type, title) of a media record tree.
+
+    The first FILE child decides (the parser's rule); the handful of
+    webtrees records carrying a second FILE - a '-smaller' duplicate
+    upload - are handled the same way everywhere.
+    """
+    file_val = form = mtype = titl = None
+    for tag, val, kids in rec[2]:
+        if tag == "TITL" and val:
+            titl = val
+        elif tag == "FILE" and val and file_val is None:
+            file_val = val
+            for t2, v2, k2 in kids:
+                if t2 == "FORM" and v2:
+                    form = v2
+                    mtype = next((v3 for t3, v3, _ in k2
+                                  if t3 == "TYPE"), None)
+                elif t2 == "TITL" and v2:
+                    titl = v2
+    return file_val, form, mtype, titl
+
+
+def media_page(xref, rec, label):
+    """Page for an OBJE record: the artifact itself.
+
+    The front matter mirrors the record exactly as record_page does
+    (reconstruct never reads this body); the body shows the staged
+    artifact - images embed, Word documents render as their
+    extracted text and embedded images, PDFs and other files as
+    download links.
+    """
+    rtype, root_value, children = rec
+    fm = ["---",
+          "title: " + yamlged.scalar(f"{label} {pref(xref)}"),
+          f"xref: {pref(xref)}", f"type: {rtype}"]
+    if root_value:
+        yamlged.dump_value(root_value, 0, fm)
+    if children:
+        fm.append("record:")
+        yamlged.dump_seq(children, 2, fm)
+    else:
+        fm.append("record: []")
+    fm.append("---")
+    body = [f"# {label} {pref(xref)} <!-- {pref(xref)} -->", ""]
+
+    file_val, form, mtype, titl = media_meta(rec)
+    if titl:
+        body += [f"**{titl}**", ""]
+    if not file_val:
+        provenance(body, rec)
+        return "\n".join(fm + body).rstrip("\n") + "\n"
+
+    kind = mediastore.classify(file_val, form)
+    if kind == "url":
+        body += wrap_disp(f"- [{file_val}]({file_val})")
+        provenance(body, rec)
+        return "\n".join(fm + body).rstrip("\n") + "\n"
+
+    rel = mediastore.media_rel(file_val)
+    dst = staged_path(rel)
+    if dst is None or not os.path.exists(dst):
+        body += wrap_disp(f"- {rel} (fila er ikkje stasjona)")
+    elif kind == "image":
+        body += [f"![{titl or rel}]({media_href(rel)})"]
+    elif kind == "docx":
+        body += ["::: {.source-text}"]
+        paras = [p for p in mediastore.docx_paragraphs(dst) if p]
+        for i, p in enumerate(paras):
+            if i:
+                body.append("")
+            body.append(p)
+        body += [":::", ""]
+        for i, ext in enumerate(mediastore.docx_image_exts(dst), 1):
+            img = f"{pref(xref)}-image{i}{ext}"
+            irel = os.path.join(os.path.dirname(rel), img)
+            body += [f"![{img}]({media_href(irel)})", ""]
+        body += [f"[last ned]({media_href(rel)})"]
+    else:
+        body += wrap_disp(f"- [last ned]({media_href(rel)})")
+    provenance(body, rec)
+    return "\n".join(fm + body).rstrip("\n") + "\n"
+
+
 # -------------------------------------------------------- body values
 
 def collect_body_refs(rec, tags):
@@ -391,6 +479,127 @@ def provenance(out, rec):
     b = provenance_blocks(rec)
     if b:
         out += [""] + b
+
+
+# ------------------------------------------------------------------ media
+
+# The vault being rendered (set by render_vault); pages sit one
+# level below it, so staged files always link as ../media-files/.
+STATE = {"vault": None}
+
+
+def staged_path(rel):
+    """Path of a staged file in the vault being rendered, or None
+    when rendering without a vault (direct page-render calls)."""
+    v = STATE["vault"]
+    return os.path.join(v, "media-files", rel) if v else None
+
+
+def media_href(rel):
+    """Markdown link target of a staged file (percent-encoded; the
+    GEDCOM paths contain spaces and non-ASCII)."""
+    return "../media-files/" + quote(rel)
+
+
+def obje_use(o):
+    """The embed switch of an OBJE link: _USE on the link wins, then
+    _USE on the media record, else photos are used and the rest not
+    (webtrees' semantics, cf. gedcom/media.py)."""
+    rec = getattr(o, "_record", None)
+    for node in (o, rec):
+        u = node.children_single_tag("_USE") if node is not None else None
+        if u is not None:
+            return u.value().strip() == "Y"
+    return (o.get_type() or "").strip().lower() == "photo"
+
+
+def obje_media_xref(o):
+    """The xref of the media record an OBJE link points to, or None
+    for inline OBJE structures."""
+    v = o.value().strip()
+    return v if v.startswith("@") else None
+
+
+def obje_link_lines(o):
+    """Markdown lines for an OBJE link on a person or family page:
+    an image embed when the file is staged and the record is marked
+    for use, a link to the media page otherwise.  None when there is
+    nothing to show."""
+    f = o.get_file()
+    if not f:
+        return None
+    title = (o.get_title() or "").strip()
+    kind = mediastore.classify(f, o.get_form())
+    if kind == "url":
+        return wrap_disp(f"- [{title or f}]({f})")
+    rel = mediastore.media_rel(f)
+    dst = staged_path(rel)
+    if dst is None or not os.path.exists(dst):
+        return wrap_disp(f"- {title or rel} "
+                         f"({rel} - fila er ikkje stasjona)")
+    if kind == "image" and obje_use(o):
+        return [f"![{title or rel}]({media_href(rel)})"]
+    x = obje_media_xref(o)
+    label = title or rel
+    if x is not None:
+        return wrap_disp(f"- [{label}](../media/{pref(x)}.md)")
+    return wrap_disp(f"- [{label}](<{media_href(rel)}>)")
+
+
+def media_section(out, rec):
+    """Append the Media section for a record's level-1 OBJE links."""
+    meds = [m for m in (obje_link_lines(o)
+                        for o in rec.children_tags("OBJE")) if m]
+    if not meds:
+        return
+    out.append("## Media")
+    out.append("")
+    for m in meds:
+        out += m
+        out.append("")
+
+
+def artifact_lines(o):
+    """Markdown lines for an OBJE link on a source page: images
+    embed, Word documents render their text inline with a link to
+    the full document page, everything else is a download link.
+    Returns None for URLs and unshowable objects."""
+    f = o.get_file()
+    if not f:
+        return None
+    kind = mediastore.classify(f, o.get_form())
+    if kind == "url":
+        return None
+    title = (o.get_title() or "").strip()
+    rel = mediastore.media_rel(f)
+    dst = staged_path(rel)
+    if dst is None or not os.path.exists(dst):
+        return wrap_disp(f"- {title or rel} "
+                         f"({rel} - fila er ikkje stasjona)")
+    href = media_href(rel)
+    head = [f"**{title}**", ""] if title else []
+    x = obje_media_xref(o)
+    pagelink = (f"[heile dokumentet](../media/{pref(x)}.md)"
+                if x is not None else None)
+    if kind == "image":
+        return head + [f"![{title or rel}]({href})"]
+    if kind == "docx":
+        paras = [p for p in mediastore.docx_paragraphs(dst) if p]
+        lines = head + ["::: {.source-text}"]
+        for i, p in enumerate(paras):
+            if i:
+                lines.append("")
+            lines.append(p)
+        lines += [":::", ""]
+        links = [pagelink, f"[last ned]({href})"] if pagelink \
+            else [f"[last ned]({href})"]
+        lines.append(" ".join(links))
+        return lines
+    if pagelink:
+        return head + wrap_disp(
+            f"- [{title or rel}]({href}) ({pagelink})")
+    return head + wrap_disp(f"- [{title or rel}]({href})")
+
 
 
 # ------------------------------------------------------------- wrapping
@@ -590,6 +799,9 @@ def person_page(g, ind, yrec, bodymap):
                                  f"{pref(fam.xref())} -->", cont="    ")
         out.append("")
 
+    # Media
+    media_section(out, ind)
+
     # Sources
     srcs = []
     for s in ind.children_tags("SOUR"):
@@ -652,6 +864,9 @@ def family_page(g, fam, yrec, bodymap):
                              f" <!-- {pref(c.xref())}:CHIL -->")
         out.append("")
 
+    # Media
+    media_section(out, fam)
+
     srcs = []
     for s in fam.children_tags("SOUR"):
         v = s.value()
@@ -673,8 +888,12 @@ def family_page(g, fam, yrec, bodymap):
     return "\n".join(out).rstrip("\n") + "\n"
 
 
-def source_page(g, src, src_rec, bodymap):
-    """Render one source page; return markdown text."""
+def source_page(g, src, src_rec, bodymap, citing=None):
+    """Render one source page; return markdown text.
+
+    citing is an optional list of (media xref, title) pairs: media
+    records citing this source, listed as related links.
+    """
     x = src.xref()
     seen_notes = set()
     out = []
@@ -706,22 +925,34 @@ def source_page(g, src, src_rec, bodymap):
         out += b
         out.append("")
 
-    # Media links (typically URLs to Digitalarkivet etc.)
-    urls = []
+    # Artifacts and links (OBJE children of the source)
+    urls, vedlegg = [], []
     for o in src.children_tags("OBJE"):
-        f = getattr(o, "_file", None)
-        if f and f.startswith("http"):
+        f = o.get_file()
+        if f and mediastore.classify(f, o.get_form()) == "url":
             urls.append(f)
-        elif f:
-            urls.append(f)
+        else:
+            lines = artifact_lines(o)
+            if lines:
+                vedlegg.append(lines)
+    if vedlegg:
+        out.append("## Vedlegg")
+        out.append("")
+        for b in vedlegg:
+            out += b
+            out.append("")
     if urls:
         out.append("## Lenker")
         out.append("")
         for u in urls:
-            if u.startswith("http"):
-                out += wrap_disp(f"- [{u}]({u})")
-            else:
-                out += wrap_disp(f"- {u}")
+            out += wrap_disp(f"- [{u}]({u})")
+        out.append("")
+    if citing:
+        out.append("## Tilknytta media")
+        out.append("")
+        for mx, mtitle in citing:
+            out += wrap_disp(f"- [{mtitle or pref(mx)}]"
+                             f"(../media/{pref(mx)}.md)")
         out.append("")
 
     merknadar(out, notes_blocks(g, src_rec, bodymap, seen_notes))
@@ -772,6 +1003,23 @@ def write_head(outdir, yhead):
     write_text(os.path.join(d, "head.md"), "\n".join(fm + body))
 
 
+def write_gitignore(outdir):
+    """Keep staged media out of git: append media-files/ to the
+    vault's .gitignore unless it is already excluded."""
+    p = os.path.join(outdir, ".gitignore")
+    old = ""
+    if os.path.exists(p):
+        with open(p, encoding="utf-8") as f:
+            old = f.read()
+    if "media-files" in old:
+        return
+    with open(p, "a", encoding="utf-8") as f:
+        if old and not old.endswith("\n"):
+            f.write("\n")
+        f.write("media-files/\n")
+    print("media-files/ lagt til i .gitignore")
+
+
 def write_quarto(outdir):
     """Write _quarto.yml and quarto.css if they are missing.
 
@@ -783,6 +1031,13 @@ def write_quarto(outdir):
         with open(p, "w", encoding="utf-8") as f:
             f.write(QUARTO_YML)
         print("_quarto.yml skrive (endre fritt; blir ikkje overskriven)")
+    else:
+        with open(p, encoding="utf-8") as f:
+            if "media-files" not in f.read():
+                print('Note: legg til "resources: media-files" under '
+                      '"project:" i _quarto.yml, så kopierer Quarto '
+                      "dei stasjonerte mediafilene til nettstaden.",
+                      file=sys.stderr)
     p = os.path.join(outdir, "quarto.css")
     if not os.path.exists(p):
         with open(p, "w", encoding="utf-8") as f:
@@ -796,6 +1051,9 @@ QUARTO_YML = """\
 # standardoppsettet.  Endringar her blir aldri overskrivne.
 project:
   type: website
+  # kopier dei stasjonerte mediafilene (mkmarkdown --media-dir) til
+  # nettstaden; sjølvbygde sider finn dei i media-files/
+  resources: media-files
   render:
     - "*.md"
     - "!meta"
@@ -1075,6 +1333,7 @@ def render_vault(g, yhead, yrecs, outdir, only=None):
     STATS (pages written vs unchanged).
     """
     STATS["written"] = STATS["unchanged"] = 0
+    STATE["vault"] = outdir
     inds = unique_records(g, Individual)
     fams = unique_records(g, Family)
     srcs = unique_records(g, Source)
@@ -1084,6 +1343,17 @@ def render_vault(g, yhead, yrecs, outdir, only=None):
         inds = [i for i in inds if i.xref() in px]
         fams = [f for f in fams if f.xref() in fx]
         srcs = [s for s in srcs if s.xref() in sx]
+
+    # Media records citing a source become that source page's
+    # related list (the front scans, typically).
+    citing = {}
+    for xref, rec in yrecs.items():
+        if rec[0] != "OBJE":
+            continue
+        for tag, val, _ in rec[2]:
+            if tag == "SOUR" and val and val.startswith("@"):
+                title = media_meta(rec)[3]
+                citing.setdefault(val, []).append((xref, title))
 
     for sub in ("person", "family", "source", "note", "media",
                 "repo", "submitter", "list", "meta"):
@@ -1103,7 +1373,8 @@ def render_vault(g, yhead, yrecs, outdir, only=None):
         yrec = yrecs[s.xref()]
         bodymap = collect_body_refs(yrec, ("TEXT", "NOTE"))
         p = os.path.join(outdir, "source", pref(s.xref()) + ".md")
-        write_page(p, source_page(g, s, yrec, bodymap))
+        write_page(p, source_page(g, s, yrec, bodymap,
+                                  citing=citing.get(s.xref())))
 
     if not only:
         for sub, rtype, label in (("note", "NOTE", "Notat"),
@@ -1116,12 +1387,15 @@ def render_vault(g, yhead, yrecs, outdir, only=None):
                 p = os.path.join(outdir, sub, pref(xref) + ".md")
                 if rtype == "NOTE":
                     write_page(p, note_page(xref, rec, label))
+                elif rtype == "OBJE":
+                    write_page(p, media_page(xref, rec, label))
                 else:
                     write_page(p, record_page(xref, rec, label))
         write_lists(g, outdir, inds)
         write_head(outdir, yhead)
         write_index(g, outdir, inds, fams, srcs)
         write_quarto(outdir)
+        write_gitignore(outdir)
 
     return len(inds), len(fams), len(srcs)
 
@@ -1158,6 +1432,66 @@ def warn_drift(gedcom_path, yrecs, outdir):
               file=sys.stderr)
 
 
+def stage_media(g, media_dir, outdir, only=None):
+    """Stage the media files the upcoming render will reference from
+    media_dir into <outdir>/media-files/ (mirroring the GEDCOM
+    paths, write-if-changed) and extract docx images.
+
+    Full renders stage every media record (each gets a page);
+    cluster renders stage only what the rendered pages reference.
+    Returns (n_staged, n_missing).
+    """
+    if not os.path.isdir(media_dir):
+        print(f"Warning: media directory {media_dir} not found - "
+              "media render without staged files", file=sys.stderr)
+        return 0, 0
+    recs = g.record_dict()
+    if only:
+        px, fx, sx = cluster(g, only)
+        wanted = set()
+        for x in px | fx | sx:
+            rec = recs.get(x)
+            if rec is None:
+                continue
+            for o in rec.children_tags("OBJE"):
+                v = o.value().strip()
+                if v.startswith("@"):
+                    wanted.add(v)
+    else:
+        wanted = set(x for x, r in recs.items() if r.tag() == "OBJE")
+
+    n = nmiss = 0
+    for x in sorted(wanted):
+        rec = recs.get(x)
+        if rec is None:
+            continue
+        ft = rec.children_single_tag("FILE")
+        if ft is None:
+            continue
+        f = ft.value_cont().strip()
+        form = None
+        fl = ft.children_single_tag("FORM")
+        if fl is not None:
+            form = fl.value()
+        kind = mediastore.classify(f, form)
+        if kind == "url":
+            continue
+        rel = mediastore.media_rel(f)
+        src = os.path.join(media_dir, rel)
+        if not os.path.exists(src):
+            nmiss += 1
+            print(f"Warning: media file not found: {rel}",
+                  file=sys.stderr)
+            continue
+        dst = os.path.join(outdir, "media-files", rel)
+        if mediastore.stage_file(src, dst):
+            n += 1
+        if kind == "docx":
+            mediastore.extract_docx_images(src, pref(x),
+                                           os.path.dirname(dst))
+    return n, nmiss
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Render a GEDCOM file as a markdown vault.")
@@ -1166,6 +1500,11 @@ def main(argv=None):
                     help="output directory (default: markdown)")
     ap.add_argument("--only", default=None,
                     help="comma-separated xrefs; render only their cluster")
+    ap.add_argument("--media-dir", metavar="DIR", default=None,
+                    help="directory the FILE paths resolve against; "
+                         "its files are staged into <output>/"
+                         "media-files/ (default: 'media' next to the "
+                         "GEDCOM file; 'none' disables staging)")
     args = ap.parse_args(argv)
 
     with open(args.gedcom, encoding="utf-8", newline="") as f:
@@ -1174,6 +1513,17 @@ def main(argv=None):
     warn_drift(args.gedcom, yrecs, args.output)
     g = Gedcom(args.gedcom)
     only = [x.strip() for x in args.only.split(",")] if args.only else None
+
+    media_dir = args.media_dir
+    if media_dir is None:
+        media_dir = os.path.join(
+            os.path.dirname(os.path.abspath(args.gedcom)), "media")
+    if media_dir != "none":
+        n, nmiss = stage_media(g, media_dir, args.output, only=only)
+        if n or nmiss:
+            print(f"media: {n} file(s) staged, {nmiss} missing "
+                  f"-> {os.path.join(args.output, 'media-files')}")
+
     render_vault(g, yhead, yrecs, args.output, only=only)
 
     print(f"{STATS['written']} pages written, "
