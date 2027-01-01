@@ -181,8 +181,15 @@ class GedcomFile(object):
 class Patch(object):
     """A parsed patch file."""
 
-    def __init__(self, text, name="patch"):
+    # A CHAN-level NOTE recording the editing tool and user
+    # ("webtrees: <user>" from the webtrees export, "opencode/<user>"
+    # from this patch pipeline) is provenance data: when a patch
+    # touches a record, the note must name the patcher.
+    PROV_NOTE_RE = re.compile(r"^(webtrees: \S+|opencode/\S+)$")
+
+    def __init__(self, text, name="patch", author=None):
         self.name = name
+        self.author = author
         self.stanzas = []
         for st in self._split_stanzas(text):
             self.stanzas.append(self._parse_stanza(st))
@@ -427,7 +434,10 @@ class Patch(object):
         return (now.strftime("%d %b %Y").upper(), now.strftime("%H:%M:%S"))
 
     def _touch_chan(self, gf, xref, changes):
-        """Create or update the CHAN block of a record."""
+        """Create or update the CHAN block of a record.  With an
+        author set, the provenance NOTE (webtrees: <user> or
+        opencode/<user>) is updated to it - or added when absent -
+        so the note always names who made the change CHAN records."""
         start, end = gf.block(xref)
         date, time = self._chan_time()
         ci = None
@@ -437,7 +447,10 @@ class Patch(object):
                 ci = i
                 break
         if ci is None:
-            gf.lines[end:end] = ["1 CHAN", f"2 DATE {date}", f"3 TIME {time}"]
+            block = ["1 CHAN", f"2 DATE {date}", f"3 TIME {time}"]
+            if self.author:
+                block.append(f"2 NOTE {self.author}")
+            gf.lines[end:end] = block
             gf._index()
             changes.append(f"{xref}: CHAN added")
             return
@@ -449,6 +462,15 @@ class Patch(object):
             if (lev, t) in ((2, "DATE"), (3, "TIME")):
                 continue
             (head if lev == 2 else tail).append(gf.lines[i])
+        if self.author:
+            prov = [k for k, l in enumerate(head)
+                    if parse_ged_line(l)[:2] == (2, "NOTE")
+                    and self.PROV_NOTE_RE.match(
+                        parse_ged_line(l)[2] or "")]
+            if prov:
+                head[prov[0]] = f"2 NOTE {self.author}"
+            else:
+                head.insert(0, f"2 NOTE {self.author}")
         newblock = (["1 CHAN", f"2 DATE {date}", f"3 TIME {time}"]
                     + head + tail)
         gf.lines[ci:ce] = newblock
@@ -463,6 +485,8 @@ class Patch(object):
             out.append(f"{level} {tag}" + (f" {val}" if val else ""))
         date, time = self._chan_time()
         out += ["1 CHAN", f"2 DATE {date}", f"3 TIME {time}"]
+        if self.author:
+            out.append(f"2 NOTE {self.author}")
         gf.lines[base:base] = out
         gf._index()
         changes.append(f"{xref}: new {rtype} record ({len(out)-1} lines)")
@@ -697,9 +721,9 @@ class Patch(object):
             f"added {tag} {', '.join(v for v in values if v)}")
 
 
-def apply_patch(gedcom_text, patch_text, name="patch"):
+def apply_patch(gedcom_text, patch_text, name="patch", author=None):
     """Apply a patch to GEDCOM text; return (new_text, changes)."""
     gf = GedcomFile(gedcom_text)
-    p = Patch(patch_text, name=name)
+    p = Patch(patch_text, name=name, author=author)
     changes = p.apply(gf)
     return gf.text(), changes

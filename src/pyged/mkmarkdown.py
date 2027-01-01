@@ -372,6 +372,11 @@ def provenance_blocks(rec):
         lines = []
         for v in stripped:
             lines += v[len("webtrees: "):].strip().split("\n")
+    elif all(re.match(r"^opencode/\S+$", v) for v in stripped):
+        title = "Endra med opencode"
+        lines = []
+        for v in stripped:
+            lines += v.split("/", 1)[1].split("\n")
     else:
         title = "Proveniens"
         lines = []

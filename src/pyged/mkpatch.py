@@ -40,6 +40,11 @@ def main(argv=None):
                     help="overwrite the input file (backup kept as .bak)")
     ap.add_argument("--no-verify", action="store_true",
                     help="skip re-parsing the result")
+    ap.add_argument("--author", default="opencode/georg",
+                    help="provenance NOTE value written into the CHAN "
+                         "block of touched records (default: "
+                         "opencode/georg; pass an empty string to "
+                         "leave existing notes alone)")
     args = ap.parse_args(argv)
 
     with open(args.gedcom, "r", encoding="utf-8", newline="") as f:
@@ -48,7 +53,9 @@ def main(argv=None):
         ptext = f.read()
 
     try:
-        newtext, changes = edit.apply_patch(text, ptext, name=args.patch)
+        newtext, changes = edit.apply_patch(
+            text, ptext, name=args.patch,
+            author=(args.author or None))
     except edit.PatchError as e:
         print(f"REFUSED: {e}", file=sys.stderr)
         return 2

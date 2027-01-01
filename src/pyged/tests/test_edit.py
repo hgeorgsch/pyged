@@ -41,8 +41,8 @@ GED = "\n".join([
 ])
 
 
-def apply(patch, ged=GED):
-    return edit.apply_patch(ged, patch)
+def apply(patch, ged=GED, author=None):
+    return edit.apply_patch(ged, patch, author=author)
 
 
 class Delete(unittest.TestCase):
@@ -131,6 +131,53 @@ class AddQuotedAndAnchor(unittest.TestCase):
         with self.assertRaises(edit.PatchError) as cm:
             apply("--- @I1@\nadd NOTE x before NOPE\n")
         self.assertIn("cannot add", str(cm.exception))
+
+
+class ChanAuthor(unittest.TestCase):
+
+    """A touching patch with an author maintains the CHAN provenance
+    NOTE: webtrees: <user> / opencode/<user> values are updated to
+    the author, missing notes are added, foreign notes are kept."""
+
+    def test_author_replaces_webtrees_note(self):
+        ged = GED.replace("3 TIME 10:00:00\n2 _WT_USER georg",
+                         "3 TIME 10:00:00\n2 NOTE webtrees: georg")
+        t, ch = apply("--- @I1@\n", ged=ged, author="opencode/georg")
+        i1 = t.split("0 @I2@")[0]
+        self.assertIn("2 NOTE opencode/georg", i1)
+        self.assertNotIn("webtrees: georg", i1)
+
+    def test_author_adds_note_when_missing(self):
+        t, ch = apply("--- @I2@\n", author="opencode/georg")
+        i2 = t.split("0 @I2@")[1].split("0 @I3@")[0]
+        self.assertIn("2 NOTE opencode/georg", i2)
+
+    def test_author_on_new_chan(self):
+        t, ch = apply("--- @I3@\n", author="opencode/georg")
+        i3 = t.split("0 @I3@")[1].split("0 @F1@")[0]
+        self.assertIn("1 CHAN", i3)
+        self.assertIn("2 NOTE opencode/georg", i3)
+
+    def test_author_on_new_record(self):
+        t, ch = apply(
+            "--- new @I9@ INDI\nNAME Nine /Test/\n",
+            author="opencode/georg")
+        i9 = t.split("0 @I9@")[1].split("0 TRLR")[0]
+        self.assertIn("1 CHAN", i9)
+        self.assertIn("2 NOTE opencode/georg", i9)
+
+    def test_no_author_keeps_notes(self):
+        t, ch = apply("--- @I2@\n")
+        i2 = t.split("0 @I2@")[1].split("0 @I3@")[0]
+        self.assertNotIn("NOTE", i2)
+
+    def test_foreign_note_kept_and_ours_added(self):
+        ged = GED.replace("3 TIME 10:00:00\n2 _WT_USER georg",
+                         "3 TIME 10:00:00\n2 NOTE edited by hand")
+        t, ch = apply("--- @I1@\n", ged=ged, author="opencode/georg")
+        i1 = t.split("0 @I2@")[0]
+        self.assertIn("2 NOTE edited by hand", i1)
+        self.assertIn("2 NOTE opencode/georg", i1)
 
 
 class Head(unittest.TestCase):

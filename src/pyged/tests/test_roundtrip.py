@@ -185,6 +185,14 @@ class ProvenanceBox(unittest.TestCase):
         self.assertIn('title="Proveniens"', b[0])
         self.assertIn("edited by hand", b[1])
 
+    def test_opencode_title(self):
+        from pyged import mkmarkdown
+        rec = ["INDI", "@I9@", [["CHAN", "",
+                                [["NOTE", "opencode/georg", []]]]]]
+        b = mkmarkdown.provenance_blocks(rec)
+        self.assertIn('title="Endra med opencode"', b[0])
+        self.assertIn("georg", b[1])
+
 
 class InlineCitations(unittest.TestCase):
     """Kjelder lists the source title inline, not just the link
