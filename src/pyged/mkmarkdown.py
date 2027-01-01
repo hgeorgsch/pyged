@@ -24,6 +24,7 @@ import sys
 from .gedcom import Gedcom
 from .gedcom import yamlged
 from .gedcom.records import Individual, Family, Source, Note
+from .reconstruct import PROV_OPEN_RE
 
 
 # ------------------------------------------------------------------ dates
@@ -174,6 +175,7 @@ def record_page(xref, rec, label):
     for tag, val, kids in children:
         if val:
             body += wrap_disp(f"- **{tag}:** " + val.split("\n")[0])
+    provenance(body, (rtype, root_value, children))
     body.append("")
     return "\n".join(fm + body).rstrip("\n") + "\n"
 
@@ -204,6 +206,7 @@ def note_page(xref, rec, label):
     elif root_value:
         for ln in root_value.rstrip("\n").split("\n"):
             body += wrap_disp(ln)
+    provenance(body, rec)
     return "\n".join(fm + body).rstrip("\n") + "\n"
 
 
@@ -221,9 +224,10 @@ def collect_body_refs(rec, tags):
     bodymap = {}
     counters = {}
 
-    def walk(nodes):
+    def walk(nodes, skip=False):
         for nd in nodes:
-            if (nd[0] in tags and nd[1] and not nd[1].startswith("@")
+            if (not skip and nd[0] in tags and nd[1]
+                    and not nd[1].startswith("@")
                     and not isinstance(nd[1], yamlged.BodyRef)
                     and yamlged.body_safe(nd[1])):
                 tag = nd[0]
@@ -231,7 +235,9 @@ def collect_body_refs(rec, tags):
                 bid = tag[0].lower() + str(counters[tag])
                 bodymap[bid] = nd[1]
                 nd[1] = yamlged.BodyRef(bid)
-            walk(nd[2])
+            # CHAN subtrees stay in the front matter: the
+            # provenance notes render in their own callout box
+            walk(nd[2], skip or nd[0] == "CHAN")
 
     walk(rec[2])
     return bodymap
@@ -246,11 +252,13 @@ def notes_blocks(g, rec, bodymap, seen_notes):
     """
     values = []
 
-    def walk(nodes):
+    def walk(nodes, skip=False):
         for nd in nodes:
-            if nd[0] == "NOTE" and nd[1]:
+            if not skip and nd[0] == "NOTE" and nd[1]:
                 values.append(nd[1])
-            walk(nd[2])
+            # notes inside CHAN are provenance, not page prose:
+            # they render in the provenance callout instead
+            walk(nd[2], skip or nd[0] == "CHAN")
 
     walk(rec[2])
     blocks = []
@@ -319,6 +327,49 @@ def merknadar(out, blocks):
     for b in blocks:
         out += b
         out.append("")
+
+
+def provenance_blocks(rec):
+    """Callout box lines for the NOTE nodes inside CHAN subtrees.
+
+    The webtrees provenance notes (CHAN > NOTE "webtrees: <user>")
+    are record data, not page prose: they render in a callout at
+    the bottom of the page.  A "webtrees: " prefix on every note
+    is folded into the box title; anything else keeps its full
+    text under a neutral title.  Returns None when there is
+    nothing to show.
+    """
+    values = []
+
+    def walk(nodes, in_chan=False):
+        for nd in nodes:
+            if in_chan and nd[0] == "NOTE" and nd[1]:
+                values.append(nd[1])
+            walk(nd[2], in_chan or nd[0] == "CHAN")
+
+    walk(rec[2])
+    if not values:
+        return None
+    stripped = [v.strip() for v in values]
+    if all(v.startswith("webtrees: ") for v in stripped):
+        title = "Endra i webtrees"
+        lines = []
+        for v in stripped:
+            lines += v[len("webtrees: "):].strip().split("\n")
+    else:
+        title = "Proveniens"
+        lines = []
+        for v in stripped:
+            lines += v.split("\n")
+    return [f'::: {{.callout-note .provenance title="{title}"}}'] \
+        + lines + [":::"]
+
+
+def provenance(out, rec):
+    """Append the provenance callout when the record has one."""
+    b = provenance_blocks(rec)
+    if b:
+        out += [""] + b
 
 
 # ------------------------------------------------------------- wrapping
@@ -538,6 +589,7 @@ def person_page(g, ind, yrec, bodymap):
 
     # Notes
     merknadar(out, notes_blocks(g, yrec, bodymap, seen_notes))
+    provenance(out, yrec)
 
     return "\n".join(out).rstrip("\n") + "\n"
 
@@ -594,6 +646,7 @@ def family_page(g, fam, yrec, bodymap):
         out.append("")
 
     merknadar(out, notes_blocks(g, yrec, bodymap, seen_notes))
+    provenance(out, yrec)
 
     return "\n".join(out).rstrip("\n") + "\n"
 
@@ -650,6 +703,7 @@ def source_page(g, src, src_rec, bodymap):
         out.append("")
 
     merknadar(out, notes_blocks(g, src_rec, bodymap, seen_notes))
+    provenance(out, src_rec)
     return "\n".join(out).rstrip("\n") + "\n"
 
 
@@ -818,7 +872,8 @@ def extract_fences(body_lines):
             # fences parked in the orphan section stay orphans
             anchor = None
         m = FENCE_OPEN_RE.match(l)
-        if m and not OUR_TEXT_RE.match(l):
+        if m and not OUR_TEXT_RE.match(l) \
+                and not PROV_OPEN_RE.match(l):
             rest = m.group(2).strip()
             cols = len(m.group(1))
             if rest == "" or rest.startswith("{"):

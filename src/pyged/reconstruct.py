@@ -36,6 +36,12 @@ NOTE_OPEN_RE = re.compile(r"^<!-- note (n\d+) -->$")
 NOTE_CLOSE_RE = re.compile(r"^<!-- /note (n\d+) -->$")
 COPY_OPEN_RE = re.compile(r"^<!-- copy src=(\w+) -->$")
 COPY_CLOSE_RE = re.compile(r"^<!-- /copy src=(\w+) -->$")
+# The renderer's provenance callout (CHAN > NOTE "webtrees: <user>")
+# is generated display, never user content: it is stripped from
+# note-page values and excluded from fence preservation.  Shared
+# with mkmarkdown, which emits it.
+PROV_OPEN_RE = re.compile(
+    r'^::: \{\.callout-note \.provenance( title="[^"]*")?\}$')
 TEXT_OPEN_RE = re.compile(r'^::: \{\.source-text id="(t\d+)"\}$')
 
 
@@ -49,8 +55,21 @@ def read_page(path):
 
 
 def note_body_value(body_text):
-    """The root value of a NOTE page: the body after the heading."""
+    """The root value of a NOTE page: the body after the heading.
+
+    The renderer's trailing provenance callout is generated
+    display, not value text; it is stripped before conversion.
+    (A body-resident value can never contain a line starting
+    with ":::", so the pattern cannot occur in real values.)
+    """
     lines = body_text.rstrip("\n").split("\n")
+    for i in range(len(lines) - 1, -1, -1):
+        if PROV_OPEN_RE.match(lines[i]):
+            if lines and lines[-1].strip() == ":::":
+                del lines[i:]
+                while lines and lines[-1] == "":
+                    lines.pop()
+            break
     if not lines or not lines[0].startswith("# "):
         raise ValueError("note page without heading")
     lines = lines[1:]

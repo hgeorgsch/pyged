@@ -108,5 +108,83 @@ class ReversibilityGuard(unittest.TestCase):
         self.assertEqual(vault_text, master_canon)
 
 
+class ProvenanceBox(unittest.TestCase):
+    """CHAN > NOTE provenance renders in a bottom callout box."""
+
+    @classmethod
+    def setUpClass(cls):
+        ged = TINY_GED.replace(
+            "1 FAMS @F1@\r\n1 NOTE @N1@\r\n0 @I2@",
+            "1 FAMS @F1@\r\n1 CHAN\r\n2 DATE 2 JAN 2020\r\n"
+            "2 NOTE webtrees: georg\r\n1 NOTE @N1@\r\n0 @I2@").replace(
+            "1 CHAN\r\n2 DATE 1 JAN 2020\r\n0 @S1@",
+            "1 CHAN\r\n2 DATE 1 JAN 2020\r\n"
+            "2 NOTE webtrees: admin\r\n0 @S1@")
+        cls.gpath, cls.vault, cls.tmp = mini_vault(ged)
+        cls.head, cls.records = reconstruct.load_vault(cls.vault)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, True)
+
+    def test_box_on_person_page(self):
+        page = open(os.path.join(self.vault, "person", "I1.md"),
+                    encoding="utf-8").read()
+        self.assertIn('::: {.callout-note .provenance '
+                      'title="Endra i webtrees"}', page)
+        self.assertIn("\ngeorg\n", page)
+        # last non-empty line closes the box
+        lines = [l for l in page.rstrip("\n").split("\n") if l]
+        self.assertEqual(lines[-1], ":::")
+
+    def test_not_in_merknadar(self):
+        page = open(os.path.join(self.vault, "person", "I1.md"),
+                    encoding="utf-8").read()
+        body = page.split("---\n", 2)[2]
+        # in the body the value shows once (in the box)
+        self.assertEqual(body.count("webtrees"), 1)
+        self.assertIn("Endra i webtrees", body)
+        # and the notes section is not where it is
+        self.assertNotIn("## Merknadar\n\nwebtrees", body)
+
+    def test_front_matter_inline_value(self):
+        page = open(os.path.join(self.vault, "person", "I1.md"),
+                    encoding="utf-8").read()
+        fm = page.split("---\n")[1]
+        self.assertIn('NOTE: "webtrees: georg"', fm)
+        self.assertNotIn("body: n", fm.split("CHAN")[1].split(")")[0]
+                         if "body:" in fm else "")
+
+    def test_note_page_box_stripped_from_value(self):
+        page = open(os.path.join(self.vault, "note", "N1.md"),
+                    encoding="utf-8").read()
+        self.assertIn('title="Endra i webtrees"', page)
+        # the note value itself round-tripped unchanged
+        self.assertEqual(self.records["@N1@"][1], "Shared note text.")
+
+    def test_mirror(self):
+        vault_text = yamlged.emit_gedcom(self.head, self.records)
+        master_canon = yamlged.canonicalise(
+            open(self.gpath, encoding="utf-8", newline="").read())
+        self.assertEqual(vault_text, master_canon)
+
+    def test_box_not_preserved_as_fence(self):
+        from pyged import mkmarkdown
+        page = open(os.path.join(self.vault, "person", "I1.md"),
+                    encoding="utf-8").read()
+        body = page.split("---\n", 2)[2]
+        preserved, _ = mkmarkdown.extract_fences(
+            body.rstrip("\n").split("\n"))
+        self.assertEqual(preserved, [])
+
+    def test_generic_title_without_prefix(self):
+        from pyged import mkmarkdown
+        rec = ["INDI", "@I9@", [["CHAN", "",
+                                [["NOTE", "edited by hand", []]]]]]
+        b = mkmarkdown.provenance_blocks(rec)
+        self.assertIn('title="Proveniens"', b[0])
+        self.assertIn("edited by hand", b[1])
+
+
 if __name__ == "__main__":
     unittest.main()
