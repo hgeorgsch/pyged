@@ -1,0 +1,47 @@
+#!/bin/bash
+# pandoc-retry: wrapper around quarto's bundled pandoc.
+#
+# Workaround for nondeterministic pandoc SIGSEGV (exit 139) during
+# large project renders.  Observed on one machine: three bare
+# crashes in under 400 pages while other work competed for CPU,
+# but only one segfault in 20,001 pages on an otherwise idle box
+# - the crashes look load-correlated, not input-deterministic (the
+# crashing page always renders fine on retry).
+#
+# The wrapper retries the conversion and saves the crashing
+# inputs for later minimisation; it only fails after 5 consecutive
+# segfaults on the same input.
+#
+# Use with quarto via the QUARTO_PANDOC environment variable:
+#
+#     QUARTO_PANDOC=$(pwd)/tools/pandoc-retry quarto render
+#
+# Crashes and inputs are logged under $PANDOC_RETRY_LOG
+# (default: /tmp/pandoc-crashes).
+LOG="${PANDOC_RETRY_LOG:-/tmp/pandoc-crashes}"
+PANDOC="${PANDOC_RETRY_PANDOC:-/opt/quarto/bin/tools/x86_64/pandoc}"
+mkdir -p "$LOG"
+attempt=0
+while true; do
+    "$PANDOC" "$@"
+    rc=$?
+    if [ $rc -ne 139 ]; then
+        exit $rc
+    fi
+    attempt=$((attempt + 1))
+    if [ $attempt -eq 1 ]; then
+        stamp=$(date +%s%N)
+        echo "segfault: $*" >> "$LOG/log"
+        for a in "$@"; do
+            case "$a" in
+                /tmp/quarto-session*|${TMPDIR:-/tmp}/quarto-session*)
+                    cp "$a" "$LOG/crash-$stamp-$(basename "$a")" \
+                        2>/dev/null ;;
+            esac
+        done
+    fi
+    if [ $attempt -ge 5 ]; then
+        echo "pandoc-retry: 5 consecutive segfaults, giving up" >&2
+        exit 139
+    fi
+done

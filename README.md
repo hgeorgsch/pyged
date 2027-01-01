@@ -118,6 +118,27 @@ src/pyged/tests -t src` runs the suite that pins the criterion -
 roundtrip on a synthetic vault, referential integrity, relate
 behaviour, shared-note consensus, and the patch language.
 
+## Large site builds
+
+Rendering the full site with quarto runs one pandoc conversion
+per page (20,000+ pages for a large tree).  Pandoc can segfault
+nondeterministically under load - on one machine, three bare
+crashes in under 400 pages while other work competed for CPU,
+but only one in 20,001 pages on an otherwise idle box, and the
+crashing page always renders fine on retry.  `tools/pandoc-retry`
+wraps pandoc for exactly this: it retries the conversion, saves
+the crashing inputs under `$PANDOC_RETRY_LOG` (default
+`/tmp/pandoc-crashes`) for later minimisation, and gives up only
+after 5 consecutive segfaults on the same input.  Point quarto at
+it with
+
+    QUARTO_PANDOC=/path/to/tools/pandoc-retry quarto render
+
+The wrapper needs the path to quarto's bundled pandoc in
+`PANDOC_RETRY_PANDOC` when quarto is installed elsewhere than
+`/opt/quarto`.  Do not run heavy CPU work in parallel with a
+full render.
+
 ## Documentation and Examples
 
 + Documentation under `docs/`
