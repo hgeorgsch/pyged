@@ -622,23 +622,23 @@ def sortkey_name(ind):
 def write_lists(g, outdir, inds):
     os.makedirs(os.path.join(outdir, "list"), exist_ok=True)
     path = os.path.join(outdir, "list", "personer.md")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("---\ntitle: \"Personar\"\n---\n\n# Personar\n\n")
-        for ind in sorted(inds, key=sortkey_name):
-            first, last = ind.name()
-            disp = (last + ", " + first) if last else person_name(ind)
-            f.write(f"- [{disp}]({'../person/' + pref(ind.xref()) + '.md'})"
-                    f"{life_years(ind)}\n")
+    text = '---\ntitle: "Personar"\n---\n\n# Personar\n\n'
+    for ind in sorted(inds, key=sortkey_name):
+        first, last = ind.name()
+        disp = (last + ", " + first) if last else person_name(ind)
+        text += (f"- [{disp}]({'../person/' + pref(ind.xref()) + '.md'})"
+                 f"{life_years(ind)}\n")
+    write_text(path, text)
     path = os.path.join(outdir, "list", "kjelder.md")
     srcs = unique_records(g, Source)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("---\ntitle: \"Kjelder\"\n---\n\n# Kjelder\n\n")
-        for s in sorted(srcs, key=lambda s: pref(s.xref())):
-            title = None
-            for t in s.children_tags("TITL"):
-                title = t.value_cont().strip()
-            f.write(f"- [{title or pref(s.xref())}]"
-                    f"({'../source/' + pref(s.xref()) + '.md'})\n")
+    text = '---\ntitle: "Kjelder"\n---\n\n# Kjelder\n\n'
+    for s in sorted(srcs, key=lambda s: pref(s.xref())):
+        title = None
+        for t in s.children_tags("TITL"):
+            title = t.value_cont().strip()
+        text += (f"- [{title or pref(s.xref())}]"
+                 f"({'../source/' + pref(s.xref()) + '.md'})\n")
+    write_text(path, text)
 
 
 def write_head(outdir, yhead):
@@ -649,8 +649,7 @@ def write_head(outdir, yhead):
     yamlged.dump_seq(yhead[2], 2, fm)
     fm.append("---")
     body = ["", "# GEDCOM-hovud", ""]
-    with open(os.path.join(d, "head.md"), "w", encoding="utf-8") as f:
-        f.write("\n".join(fm + body))
+    write_text(os.path.join(d, "head.md"), "\n".join(fm + body))
 
 
 def write_quarto(outdir):
@@ -830,23 +829,45 @@ def insert_fences(body_lines, preserved, label):
               f"anchor moved to Utvidelsar", file=sys.stderr)
 
 
+STATS = {"written": 0, "unchanged": 0}
+
+
+def write_text(path, text):
+    """Write text to path only when the bytes differ (mtime-stable)."""
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            if f.read() == text:
+                STATS["unchanged"] += 1
+                return False
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    STATS["written"] += 1
+    return True
+
+
 def write_page(path, text):
-    """Write a generated page, preserving vault-owned fences."""
+    """Write a generated page, preserving vault-owned fences.
+
+    Writes only when the final bytes differ from the file on disk,
+    so unchanged pages keep their mtime - incremental builders
+    (Quarto) and git see only real changes.
+    """
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             old = f.read()
-        try:
-            _, old_body = yamlged.page_split(old)
-        except ValueError:
-            old_body = None
-        if old_body is not None:
-            preserved, _ = extract_fences(old_body)
-            if preserved:
-                fm, body = yamlged.page_split(text)
-                insert_fences(body, preserved, path)
-                text = yamlged.page_join(fm, body)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
+        if old != text:
+            try:
+                _, old_body = yamlged.page_split(old)
+            except ValueError:
+                old_body = None
+            if old_body is not None:
+                preserved, _ = extract_fences(old_body)
+                if preserved:
+                    fm, body = yamlged.page_split(text)
+                    insert_fences(body, preserved, path)
+                    text = yamlged.page_join(fm, body)
+        return write_text(path, text)
+    return write_text(path, text)
 
 
 # ------------------------------------------------------------- clustering
@@ -925,6 +946,97 @@ def unique_records(g, cls):
 
 # ------------------------------------------------------------------ main
 
+def render_vault(g, yhead, yrecs, outdir, only=None):
+    """Render the whole vault (or a cluster) from record trees.
+
+    Shared by mkmarkdown (rendering a GEDCOM file) and refresh
+    (rendering the vault's own records).  Returns counts via
+    STATS (pages written vs unchanged).
+    """
+    STATS["written"] = STATS["unchanged"] = 0
+    inds = unique_records(g, Individual)
+    fams = unique_records(g, Family)
+    srcs = unique_records(g, Source)
+
+    if only:
+        px, fx, sx = cluster(g, only)
+        inds = [i for i in inds if i.xref() in px]
+        fams = [f for f in fams if f.xref() in fx]
+        srcs = [s for s in srcs if s.xref() in sx]
+
+    for sub in ("person", "family", "source", "note", "media",
+                "repo", "submitter", "list", "meta"):
+        os.makedirs(os.path.join(outdir, sub), exist_ok=True)
+
+    for ind in inds:
+        yrec = yrecs[ind.xref()]
+        bodymap = collect_body_refs(yrec, ("NOTE",))
+        p = os.path.join(outdir, "person", pref(ind.xref()) + ".md")
+        write_page(p, person_page(g, ind, yrec, bodymap))
+    for fam in fams:
+        yrec = yrecs[fam.xref()]
+        bodymap = collect_body_refs(yrec, ("NOTE",))
+        p = os.path.join(outdir, "family", pref(fam.xref()) + ".md")
+        write_page(p, family_page(g, fam, yrec, bodymap))
+    for s in srcs:
+        yrec = yrecs[s.xref()]
+        bodymap = collect_body_refs(yrec, ("TEXT", "NOTE"))
+        p = os.path.join(outdir, "source", pref(s.xref()) + ".md")
+        write_page(p, source_page(g, s, yrec, bodymap))
+
+    if not only:
+        for sub, rtype, label in (("note", "NOTE", "Notat"),
+                                  ("media", "OBJE", "Media"),
+                                  ("repo", "REPO", "Arkiv"),
+                                  ("submitter", "SUBM", "Innsendar")):
+            for xref, rec in yrecs.items():
+                if rec[0] != rtype:
+                    continue
+                p = os.path.join(outdir, sub, pref(xref) + ".md")
+                if rtype == "NOTE":
+                    write_page(p, note_page(xref, rec, label))
+                else:
+                    write_page(p, record_page(xref, rec, label))
+        write_lists(g, outdir, inds)
+        write_head(outdir, yhead)
+        write_index(g, outdir, inds, fams, srcs)
+        write_quarto(outdir)
+
+    return len(inds), len(fams), len(srcs)
+
+
+def warn_drift(gedcom_path, yrecs, outdir):
+    """Warn when the target vault has drifted from the GEDCOM file.
+
+    Rendering from the GEDCOM would silently overwrite hand edits
+    in the vault; this makes the situation visible.  Cheap check:
+    load the vault records and compare trees with the master's.
+    """
+    if not os.path.isdir(os.path.join(outdir, "person")):
+        return
+    try:
+        from . import reconstruct
+        _, vrecs = reconstruct.load_vault(outdir)
+    except Exception as e:
+        print(f"Warning: could not check vault drift ({e})",
+              file=sys.stderr)
+        return
+    diffs = []
+    for xref in sorted(set(yrecs) | set(vrecs)):
+        a = yrecs.get(xref)
+        b = vrecs.get(xref)
+        if (a is None or b is None
+                or not yamlged.record_tree_equal(a, b)):
+            diffs.append(xref)
+    if diffs:
+        shown = ", ".join(diffs[:10]) + (" ..." if len(diffs) > 10 else "")
+        print(f"Warning: vault has {len(diffs)} record(s) that differ "
+              f"from {gedcom_path} (e.g. {shown}).", file=sys.stderr)
+        print("Rendering from the GEDCOM would overwrite these "
+              "edits; consider 'python3 -m pyged.refresh' instead.",
+              file=sys.stderr)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Render a GEDCOM file as a markdown vault.")
@@ -938,57 +1050,14 @@ def main(argv=None):
     with open(args.gedcom, encoding="utf-8", newline="") as f:
         text = f.read()
     yhead, yrecs = yamlged.parse_gedcom(text)
+    warn_drift(args.gedcom, yrecs, args.output)
     g = Gedcom(args.gedcom)
-    inds = unique_records(g, Individual)
-    fams = unique_records(g, Family)
-    srcs = unique_records(g, Source)
+    only = [x.strip() for x in args.only.split(",")] if args.only else None
+    render_vault(g, yhead, yrecs, args.output, only=only)
 
-    if args.only:
-        px, fx, sx = cluster(g, [x.strip() for x in args.only.split(",")])
-        inds = [i for i in inds if i.xref() in px]
-        fams = [f for f in fams if f.xref() in fx]
-        srcs = [s for s in srcs if s.xref() in sx]
-
-    for sub in ("person", "family", "source", "note", "media",
-                "repo", "submitter", "list", "meta"):
-        os.makedirs(os.path.join(args.output, sub), exist_ok=True)
-
-    for ind in inds:
-        yrec = yrecs[ind.xref()]
-        bodymap = collect_body_refs(yrec, ("NOTE",))
-        p = os.path.join(args.output, "person", pref(ind.xref()) + ".md")
-        write_page(p, person_page(g, ind, yrec, bodymap))
-    for fam in fams:
-        yrec = yrecs[fam.xref()]
-        bodymap = collect_body_refs(yrec, ("NOTE",))
-        p = os.path.join(args.output, "family", pref(fam.xref()) + ".md")
-        write_page(p, family_page(g, fam, yrec, bodymap))
-    for s in srcs:
-        yrec = yrecs[s.xref()]
-        bodymap = collect_body_refs(yrec, ("TEXT", "NOTE"))
-        p = os.path.join(args.output, "source", pref(s.xref()) + ".md")
-        write_page(p, source_page(g, s, yrec, bodymap))
-
-    if not args.only:
-        for sub, rtype, label in (("note", "NOTE", "Notat"),
-                                  ("media", "OBJE", "Media"),
-                                  ("repo", "REPO", "Arkiv"),
-                                  ("submitter", "SUBM", "Innsendar")):
-            for xref, rec in yrecs.items():
-                if rec[0] != rtype:
-                    continue
-                p = os.path.join(args.output, sub, pref(xref) + ".md")
-                if rtype == "NOTE":
-                    write_page(p, note_page(xref, rec, label))
-                else:
-                    write_page(p, record_page(xref, rec, label))
-        write_lists(g, args.output, inds)
-        write_head(args.output, yhead)
-        write_index(g, args.output, inds, fams, srcs)
-        write_quarto(args.output)
-
-    print(f"{len(inds)} personar, {len(fams)} familier, "
-          f"{len(srcs)} kjelder skrivne til {args.output}/")
+    print(f"{STATS['written']} pages written, "
+          f"{STATS['unchanged']} unchanged "
+          f"({len(yrecs)} records in {args.output}/)")
 
 
 if __name__ == "__main__":
