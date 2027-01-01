@@ -92,16 +92,19 @@ def _insert_child(rec, node, after, before=()):
     """Insert node deterministically: after the last child whose
     tag is in after; else before the first child whose tag is in
     before; else append at the end."""
-    idx = -1
+    idx = None
     for i, n in enumerate(rec[2]):
         if n[0] in after:
             idx = i
-    if idx < 0 and before:
+    if idx is None and before:
         for i, n in enumerate(rec[2]):
             if n[0] in before:
                 idx = i - 1
                 break
-    rec[2].insert(idx + 1, node)
+    if idx is None:
+        rec[2].append(node)
+    else:
+        rec[2].insert(idx + 1, node)
 
 
 def _new_node(tag, value):

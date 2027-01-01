@@ -337,21 +337,32 @@ class Patch(object):
                                 touch=(xref != "HEAD"))
         return changes
 
+    def _all_events(self, gf, xref, tag):
+        """All level-1 event lines with the tag, in file order."""
+        start, end = gf.block(xref)
+        out = []
+        for i in range(start + 1, end):
+            lev, t, _ = parse_ged_line(gf.lines[i])
+            if lev == 1 and t == tag:
+                out.append(i)
+        return out
+
     def _apply_every(self, gf, event, ops, changes):
-        """Apply a stanza body to the level-1 event of every record
-        that has one.  Delete ops are lenient (records without a
-        match are skipped); nothing else is changed in a record
-        that has nothing to delete - in particular CHAN is not
-        touched (mechanical cleanup keeps historical dates)."""
+        """Apply a stanza body to every level-1 event with the tag,
+        in every record that has one.  A record may hold several
+        (e.g. webtrees exported duplicate CHAN blocks) - all of
+        them are swept, processed in reverse so that line
+        deletions do not shift pending event indexes.  Delete ops
+        are lenient (records without a match are skipped) and
+        CHAN is not touched - mechanical cleanup keeps the
+        historical change dates."""
         n = 0
         for xref in sorted(gf.blocks):
-            try:
-                gf.event(xref, event)
-            except PatchError:
-                continue
             before = len(changes)
-            self._apply_mod(gf, xref, event, ops, changes,
-                            touch=False, lenient=True)
+            for ei in reversed(self._all_events(gf, xref, event)):
+                self._apply_mod(gf, xref, event, ops, changes,
+                                touch=False, lenient=True,
+                                event_index=ei)
             if len(changes) > before:
                 n += 1
         changes.append(f"(every {event}): {n} record(s) changed")
@@ -402,7 +413,7 @@ class Patch(object):
         changes.append(f"{xref}: new {rtype} record ({len(out)-1} lines)")
 
     def _apply_mod(self, gf, xref, event, ops, changes, touch=True,
-                   lenient=False):
+                   lenient=False, event_index=None):
         i = 0
         while i < len(ops):
             op = ops[i]
@@ -438,7 +449,7 @@ class Patch(object):
             elif op[0] == "delete":
                 _, tag, value = op
                 self._do_delete(gf, xref, event, tag, value, changes,
-                                lenient=lenient)
+                                lenient=lenient, event_index=event_index)
                 i += 1
             elif op[0] == "add-nested":
                 raise PatchError(f"nested lines without add in {xref}")
@@ -449,18 +460,23 @@ class Patch(object):
             self._touch_chan(gf, xref, changes)
 
     def _do_delete(self, gf, xref, event, tag, value, changes,
-                   lenient=False):
+                   lenient=False, event_index=None):
         """Delete line(s) with TAG (matching VALUE when given).
         In an event stanza the whole event subtree is searched (the
         tag may be nested, e.g. CHAN > DATE > _WT_USER); in a bare
         record stanza only direct children.  Without a value all
         matches are deleted; with a value the match must be unique.
         Lenient mode (every sweeps) skips silently when there is
-        nothing to delete."""
+        nothing to delete.  event_index scopes to a specific event
+        line (every sweeps visit duplicate events one by one)."""
         start, end = gf.block(xref)
         nested = False
         if event:
-            ei, elevel = gf.event(xref, event)
+            if event_index is not None:
+                ei = event_index
+                elevel = parse_ged_line(gf.lines[ei])[0]
+            else:
+                ei, elevel = gf.event(xref, event)
             ee = gf.event_end(ei, elevel)
             lo, hi = ei + 1, ee
             nested = True

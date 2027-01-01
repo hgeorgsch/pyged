@@ -183,7 +183,7 @@ def main(argv=None):
         else:
             _do_child(records, args.target, args.child, args.new,
                       report)
-    except RelateError as e:
+    except (RelateError, integrity.ConflictError) as e:
         print("error: %s; nothing written" % e, file=sys.stderr)
         return 1
 

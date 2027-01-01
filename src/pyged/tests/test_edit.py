@@ -1,0 +1,127 @@
+# -*- coding: utf-8 -*-
+"""Patch language: replace/add/new/delete, HEAD stanzas, every sweeps.
+
+Ported from the step-10 battery (16 checks) that qualified the
+master-cleanup patch card.
+"""
+
+import unittest
+
+from pyged.gedcom import edit
+
+GED = "\n".join([
+    "0 HEAD",
+    "1 SOUR pyged",
+    "1 DEST DISKETTE",
+    "1 GEDC",
+    "2 VERS 5.5.1",
+    "0 @I1@ INDI",
+    "1 NAME Anna /Test/",
+    "1 SEX F",
+    "1 CHAN",
+    "2 DATE 01 JAN 2020",
+    "3 TIME 10:00:00",
+    "2 _WT_USER georg",
+    "0 @I2@ INDI",
+    "1 NAME Bo /Test/",
+    "1 SEX M",
+    "1 CHAN",
+    "2 DATE 02 JAN 2020",
+    "3 TIME 11:00:00",
+    "0 @I3@ INDI",
+    "1 NAME C /NoChan/",
+    "0 @F1@ FAM",
+    "1 HUSB @I2@",
+    "1 CHIL @I99@",
+    "1 CHAN",
+    "2 DATE 03 JAN 2020",
+    "2 _WT_USER georg",
+    "2 _WT_USER dup",
+    "0 TRLR",
+])
+
+
+def apply(patch, ged=GED):
+    return edit.apply_patch(ged, patch)
+
+
+class Delete(unittest.TestCase):
+
+    def test_delete_by_value(self):
+        t, ch = apply("--- @I1@ CHAN\ndelete _WT_USER georg\n")
+        i1 = t.split("0 @I2@")[0]
+        self.assertNotIn("_WT_USER", i1)
+        self.assertNotIn("01 JAN 2020", t)      # CHAN touched
+
+    def test_delete_missing_refuses(self):
+        with self.assertRaises(edit.PatchError) as cm:
+            apply("--- @I2@ CHAN\ndelete _WT_USER\n")
+        self.assertIn("no _WT_USER", str(cm.exception))
+
+    def test_delete_all_matches(self):
+        t, ch = apply("--- @F1@ CHAN\ndelete _WT_USER\n")
+        f1 = t.split("0 @F1@")[1]
+        self.assertEqual(f1.count("_WT_USER"), 0)
+
+    def test_delete_by_value_unique_match(self):
+        t, ch = apply("--- @F1@ CHAN\ndelete _WT_USER georg\n")
+        f1 = t.split("0 @F1@")[1]
+        self.assertEqual(f1.count("_WT_USER"), 1)
+        self.assertIn("dup", f1)
+
+    def test_delete_ambiguous_refuses(self):
+        dup = GED.replace("2 _WT_USER dup", "2 _WT_USER georg")
+        with self.assertRaises(edit.PatchError) as cm:
+            apply("--- @F1@ CHAN\ndelete _WT_USER georg\n", dup)
+        self.assertIn("ambiguous", str(cm.exception))
+
+
+class Head(unittest.TestCase):
+
+    def test_head_delete(self):
+        t, ch = apply("--- HEAD\ndelete DEST\n")
+        self.assertNotIn("DEST", t)
+
+
+class EverySweep(unittest.TestCase):
+
+    def test_sweep_lenient_no_chan_touch(self):
+        t, ch = apply("--- every CHAN\ndelete _WT_USER\n")
+        self.assertEqual(t.count("_WT_USER"), 0)
+        self.assertIn("01 JAN 2020", t)         # historical dates kept
+        self.assertIn("02 JAN 2020", t)
+        self.assertIn("03 JAN 2020", t)
+        self.assertIn("@I3@", t)                # no-CHAN record skipped
+        self.assertTrue(any("(every CHAN)" in c for c in ch))
+
+    def test_sweep_noop_tag(self):
+        t, ch = apply("--- every DEAT\ndelete DATE\n")
+        self.assertIn("DATE 01 JAN 2020", t)
+
+    def test_sweep_duplicate_events(self):
+        dup = GED.replace(
+            "0 @I2@ INDI\n1 NAME Bo /Test/\n1 SEX M\n1 CHAN",
+            "0 @I2@ INDI\n1 NAME Bo /Test/\n1 SEX M\n1 CHAN\n"
+            "2 DATE 04 JAN 2020\n2 _WT_USER admin\n1 CHAN")
+        t, ch = apply("--- every CHAN\ndelete _WT_USER\n", dup)
+        self.assertEqual(t.count("_WT_USER"), 0)
+
+
+class Regression(unittest.TestCase):
+
+    def test_add_before_anchor(self):
+        t, ch = apply("--- @F1@\nadd CHIL @I3@ before @I99@\n")
+        self.assertIn("1 CHIL @I3@", t)
+        self.assertLess(t.index("CHIL @I3@"), t.index("CHIL @I99@"))
+
+    def test_add_nested_and_new(self):
+        t, ch = apply(
+            "--- @F1@\nadd MARR\n  DATE 1 JAN 2021\n\n"
+            "--- new @I9@ INDI\nNAME New /Person/\nSEX F\n")
+        self.assertIn("2 DATE 1 JAN 2021", t)
+        self.assertIn("0 @I9@ INDI", t)
+        self.assertIn("1 NAME New /Person/", t)
+
+
+if __name__ == "__main__":
+    unittest.main()
