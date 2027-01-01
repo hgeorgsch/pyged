@@ -142,8 +142,11 @@ def fm_block(rec):
     if root_value:
         yamlged.dump_value(root_value, 0, out)
     out.append(f"type: {rtype}")
-    out.append("record:")
-    yamlged.dump_seq(children, 2, out)
+    if children:
+        out.append("record:")
+        yamlged.dump_seq(children, 2, out)
+    else:
+        out.append("record: []")
     return out
 
 
@@ -159,8 +162,11 @@ def record_page(xref, rec, label):
           f"xref: {pref(xref)}", f"type: {rtype}"]
     if root_value:
         yamlged.dump_value(root_value, 0, fm)
-    fm.append("record:")
-    yamlged.dump_seq(children, 2, fm)
+    if children:
+        fm.append("record:")
+        yamlged.dump_seq(children, 2, fm)
+    else:
+        fm.append("record: []")
     fm.append("---")
     body = [f"# {label} {pref(xref)} <!-- {pref(xref)} -->", ""]
     if root_value:
@@ -186,8 +192,11 @@ def note_page(xref, rec, label):
     body_res = bool(root_value) and yamlged.body_safe(root_value)
     if root_value and not body_res:
         yamlged.dump_value(root_value, 0, fm)
-    fm.append("record:")
-    yamlged.dump_seq(children, 2, fm)
+    if children:
+        fm.append("record:")
+        yamlged.dump_seq(children, 2, fm)
+    else:
+        fm.append("record: []")
     fm.append("---")
     body = [f"# {label} {pref(xref)} <!-- {pref(xref)} -->", ""]
     if body_res:

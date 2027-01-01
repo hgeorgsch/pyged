@@ -70,6 +70,8 @@ XREF_RE = re.compile(r"^@([A-Z]+)(\d+)@$")
 
 BOOL_NULL = {"true", "false", "null", "yes", "no", "on", "off", "~", ""}
 NUM_RE = re.compile(r"^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$")
+SEXAGESIMAL_RE = re.compile(r"^[-+]?\d+(:\d+)+(\.\d+)?$")
+TIMESTAMP_RE = re.compile(r"^\d{4}-\d{1,2}(-\d{1,2}|([Tt ].*)?)$")
 
 
 # ----------------------------------------------------------------- parse
@@ -165,6 +167,8 @@ def _plain(s):
         return False
     if s != s.strip():
         return False
+    if s.endswith(":"):
+        return False
     if re.match(r"^[-?:,\[\]{}#&*!|>'\"%@`]", s):
         return False
     if ": " in s or " #" in s:
@@ -172,6 +176,14 @@ def _plain(s):
     if s.lower() in BOOL_NULL:
         return False
     if NUM_RE.match(s):
+        return False
+    # YAML 1.1 implicit types (PyYAML et al): sexagesimal numbers,
+    # timestamps, .inf/.nan - all must be quoted to stay strings.
+    if SEXAGESIMAL_RE.match(s):
+        return False
+    if TIMESTAMP_RE.match(s):
+        return False
+    if s.lower() in (".inf", ".nan"):
         return False
     return True
 
@@ -225,9 +237,10 @@ def parse_scalar_inline(s):
 def wrap_line(line, width):
     """Wrap one logical line into segments of at most width chars.
 
-    Breaks only at single spaces (never inside a space run, which
-    would not survive folding); the space stays at the end of the
-    segment.  A segment with no single-space break point is emitted
+    Breaks only at single spaces (never inside a space run); the
+    break space is consumed by the fold (in YAML folded scalars) or
+    re-added by the body reader, so segments carry no trailing
+    space.  A segment with no single-space break point is emitted
     as is, even if longer than width.
     """
     if len(line) <= width:
@@ -243,7 +256,7 @@ def wrap_line(line, width):
                 break
         if cut == -1:
             break
-        out.append(rest[:cut + 1])
+        out.append(rest[:cut])
         rest = rest[cut + 1:]
     out.append(rest)
     return out
@@ -265,10 +278,14 @@ def literal_safe(val):
     """True if val can be a literal (|-/|+) scalar byte-exactly.
 
     Whitespace-only lines are ambiguous with blank lines in literal
-    blocks, so values containing them must be quoted instead.
+    blocks, and a line indented less than the first content line
+    (i.e. any leading whitespace when later lines have none) ends
+    the block in standard YAML.  Values with either must be quoted.
     """
     for ln in val.split("\n"):
         if ln != "" and ln.strip() == "":
+            return False
+        if ln[:1] in (" ", "\t"):
             return False
     return True
 
@@ -363,7 +380,14 @@ def value_to_body_lines(val, width=FM_WIDTH - 2):
 
 
 def body_lines_to_value(lines):
-    """Rebuild the value from body text lines."""
+    """Rebuild the value from body text lines.
+
+    Wrapped continuation lines join with a single space (the break
+    space, consumed by wrap_line); a trailing backslash is a hard
+    break (newline); a blank line is a blank logical line.  The
+    final segment of a logical line is taken verbatim, so genuine
+    trailing spaces survive.
+    """
     out = []
     cur = None
     for ln in lines:
@@ -373,11 +397,12 @@ def body_lines_to_value(lines):
                 cur = None
             out.append("")
         elif ln.endswith("\\"):
-            cur = (cur or "") + ln[:-1]
+            cur = (cur.rstrip() + " " + ln[:-1]) if cur is not None \
+                else ln[:-1]
             out.append(cur)
             cur = None
         else:
-            cur = (cur or "") + ln
+            cur = ln if cur is None else cur.rstrip() + " " + ln
     if cur is not None:
         out.append(cur)
     return "\n".join(out)
@@ -405,7 +430,9 @@ def dump_val(val, ind, out, key):
         return
     if val.endswith("\n") and literal_safe(val):
         out.append(pad + key + ": |+")
-        for ln in val.split("\n"):
+        # the block itself ends with a line break, so the final
+        # (empty) split field is not emitted
+        for ln in val.split("\n")[:-1]:
             out.append((" " * (ind + 2) + ln) if ln else "")
         return
     if "\n" in val and literal_safe(val):
@@ -461,8 +488,11 @@ def record_frontmatter(xref, rec):
     out = [f"xref: {xref}", f"type: {rtype}"]
     if root_value:
         dump_value(root_value, 0, out)
-    out.append("record:")
-    dump_seq(children, 2, out)
+    if children:
+        out.append("record:")
+        dump_seq(children, 2, out)
+    else:
+        out.append("record: []")
     return out
 
 
@@ -549,7 +579,11 @@ class _YamlReader(object):
         return read_folded(self._collect_block(cind))
 
     def _read_literal(self, cind, keep=False):
-        return "\n".join(self._collect_block(cind, keep))
+        lines = self._collect_block(cind, keep)
+        if keep:
+            # |+: the block's final line break is part of the value
+            return "\n".join(lines) + "\n"
+        return "\n".join(lines)
 
     def _collect_block(self, cind, keep=False):
         """Collect the dedented lines of a block scalar."""
