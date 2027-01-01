@@ -115,6 +115,22 @@ def slink(sour, page=None):
     return out
 
 
+def kilde_ref(sour, page=None):
+    """Full reference line(s) for the Kjelder list (issue 23).
+
+    The bare hyperlink says nothing to a reader, so the source's
+    TITL follows inline, in italics; the page reference keeps its
+    place after the link.  Returns markdown lines (the list item
+    plus wrapped continuations).
+    """
+    link = slink(sour, page)
+    t = sour.children_single_tag("TITL")
+    title = t.value().strip() if (t is not None and t.value()) else None
+    if not title:
+        return [f"- {link}"]
+    return wrap_disp(f"- {link} — *{title}*", cont="  ")
+
+
 # ------------------------------------------------------------- citations
 
 def line_citations(line):
@@ -577,14 +593,14 @@ def person_page(g, ind, yrec, bodymap):
         if v.startswith("@"):
             rec = s._dict.get(v) if hasattr(s, "_dict") else None
             if rec is not None:
-                srcs.append(slink(rec, page))
+                srcs.append(kilde_ref(rec, page))
         elif v.strip():
-            srcs.append(v.strip())
+            srcs.append([f"- {v.strip()}"])
     if srcs:
         out.append("## Kjelder")
         out.append("")
         for s in srcs:
-            out.append(f"- {s}")
+            out += s
         out.append("")
 
     # Notes
@@ -638,11 +654,12 @@ def family_page(g, fam, yrec, bodymap):
         if v.startswith("@"):
             rec = s._dict.get(v) if hasattr(s, "_dict") else None
             if rec is not None:
-                srcs.append(slink(rec, page))
+                srcs.append(kilde_ref(rec, page))
     if srcs:
         out.append("## Kjelder")
         out.append("")
-        out.extend(f"- {s}" for s in srcs)
+        for s in srcs:
+            out += s
         out.append("")
 
     merknadar(out, notes_blocks(g, yrec, bodymap, seen_notes))
