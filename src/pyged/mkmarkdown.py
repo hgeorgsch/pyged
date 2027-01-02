@@ -1053,6 +1053,11 @@ def write_quarto(outdir):
                   "Quarto sine eige ord (t.d. «Referansar»-"
                   "overskrifta) nynorske på heile nettstaden.",
                   file=sys.stderr)
+        if re.search(r"(?m)^preview:", old):
+            print('Note: flytt "preview:" inn under "project:" i '
+                  "_quarto.yml - på toppnivå ignorerer Quarto han "
+                  "og vel ein tilfeldig port (3000-8000).",
+                  file=sys.stderr)
     p = os.path.join(outdir, "quarto.css")
     if not os.path.exists(p):
         with open(p, "w", encoding="utf-8") as f:
@@ -1072,6 +1077,11 @@ project:
   # kopier dei stasjonerte mediafilene (mkmarkdown --media-dir) til
   # nettstaden; sjølvbygde sider finn dei i media-files/
   resources: media-files
+  # preview MÅ ligge under project: - på toppnivå ignorerer Quarto
+  # han og vel ein tilfeldig port (3000-8000)
+  preview:
+    port: 4242
+    host: 127.0.0.1
   render:
     - "*.md"
     - "!meta"
@@ -1088,9 +1098,6 @@ website:
     search: true
   # Ikkje set site-url: nettstaden kan då flyttast til ei vilkårlig
   # URL utan endringar.  Set han berre når adressa er fast.
-preview:
-  port: 4242
-  host: 127.0.0.1
 format:
   html:
     css: quarto.css

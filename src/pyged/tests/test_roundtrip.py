@@ -7,8 +7,10 @@ import contextlib
 import io
 import os
 import shutil
+import tempfile
 import unittest
 
+from pyged import mkmarkdown
 from pyged import reconstruct
 from pyged.gedcom import Gedcom, yamlged
 from pyged.tests.fixtures import TINY_GED, mini_vault
@@ -96,6 +98,36 @@ class ReportTotals(unittest.TestCase):
             self.assertEqual(os.stat(index).st_mtime_ns, before)
         finally:
             shutil.rmtree(tmp, True)
+
+
+class QuartoDefaults(unittest.TestCase):
+    """The generated _quarto.yml: preview must nest under project.
+
+    A top-level preview key is silently ignored by Quarto, which
+    then listens on a random port - pin the correct shape.
+    """
+
+    def test_preview_nested_under_project(self):
+        self.assertRegex(mkmarkdown.QUARTO_YML, r"(?m)^  preview:")
+        self.assertNotRegex(mkmarkdown.QUARTO_YML, r"(?m)^preview:")
+
+    def test_notice_for_misplaced_preview(self):
+        # an existing user-owned file with a top-level preview key
+        # gets a stderr note, never a rewrite
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, "_quarto.yml")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("project:\n  type: website\n"
+                        "preview:\n  port: 4242\n")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                mkmarkdown.write_quarto(tmp)
+            with open(p, encoding="utf-8") as f:
+                self.assertEqual(f.read(),
+                                 "project:\n  type: website\n"
+                                 "preview:\n  port: 4242\n")
+        self.assertIn("project:", err.getvalue())
+        self.assertIn("preview", err.getvalue())
 
 
 class ReversibilityGuard(unittest.TestCase):
