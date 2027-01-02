@@ -17,9 +17,10 @@ import unittest
 
 from pyged import mkgraph, mkline, mkreport, mktexline
 from pyged.gedcom import Gedcom
-from pyged.report.tex import (makeBibtex, makeBibtexMisc,
-                              texBuilder, texChapterBuilder)
-from pyged.tests.fixtures import REPORT_GED
+from pyged.report.tex import (char_escape, makeBibtex,
+                              makeBibtexMisc, texBuilder,
+                              texChapterBuilder)
+from pyged.tests.fixtures import DEATH_GED, REPORT_GED
 
 SCRATCH = "/tmp/opencode" if os.path.isdir("/tmp/opencode") else None
 
@@ -128,6 +129,53 @@ class Stamtavle(unittest.TestCase):
             bib = f.read()
         self.assertIn("@misc{S1,", bib)
         self.assertIn("@book{S2,", bib)
+
+
+class DeathNarration(unittest.TestCase):
+    """#5: the dagger is emitted only where the report narrates a
+    death (event listings, child lines); the word «død» in prose
+    (døde, dødsannonse) rides through verbatim."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(dir=SCRATCH, prefix="pgtex-")
+        cls.gpath = os.path.join(cls.tmp, "d.ged")
+        with open(cls.gpath, "w", encoding="utf-8", newline="") as f:
+            f.write(DEATH_GED)
+        cls.tex = os.path.join(cls.tmp, "d.tex")
+        argv = ["-o", cls.tex, "-i", cls.gpath, "-I", "@I1@",
+                "--media-dir", "none"]
+        cls.rc = run(mkreport.main, argv)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, True)
+
+    @staticmethod
+    def flat():
+        with open(DeathNarration.tex, encoding="utf-8") as f:
+            return re.sub(r"\s+", " ", f.read())
+
+    def test_dagger_at_death_event(self):
+        # I1's own death, narrated in the vitals of her entry
+        self.assertRegex(self.flat(),
+                         r"\$\\dagger\$ 15\.\\ april 1950")
+
+    def test_dagger_in_child_line(self):
+        # I3's death on the child line of I1's family section
+        self.assertRegex(self.flat(),
+                         r"\$\\dagger\$ 3\.\\ mars 1975")
+
+    def test_prose_død_words_verbatim(self):
+        tex = self.flat()
+        self.assertIn("Han døde i Bergen, sjå dødsannonse.", tex)
+        self.assertNotIn("$\\dagger$e", tex)
+        self.assertNotIn("$\\dagger$sannonse", tex)
+
+    def test_char_escape_never_rewrites_død(self):
+        for s in ("død", "døde", "dødsannonse", "avdød",
+                  "Må vera død"):
+            self.assertEqual(char_escape(s), s)
 
 
 class DirectLine(unittest.TestCase):

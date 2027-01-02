@@ -266,8 +266,10 @@ class Report(object):
       elif tag == "OCCU":
          self._builder.put( val )
       else:
-         tx = self._dic.get(tag,tag)
-         self._builder.put( tx )
+         if tag == "DEAT": self._builder.put_dagger()
+         else:
+            tx = self._dic.get(tag,tag)
+            self._builder.put( tx )
          if type != None: self._builder.put( "(" + type + ")" )
       self._builder.put( " " )
       # CAUS
@@ -489,11 +491,11 @@ class Report(object):
       # (3) DEAT
       deat = ind.death()
       if deat != None:
-        self._builder.put( " " + self._dic["died"] + " " )
+        self._builder.put_dagger()
         (d,p) = deat.dateplace()
         self._builder.put( date.formatdate(d) )
         self._builder.put( self.formatplace(p) )
-      # (4) DEAT
+      # (4) FAMS
       for n in ind.children_tag_records("FAMS"):
          if ind.sex() == "M": spouse = n.wife()
          elif ind.sex() == "F": spouse = n.husband() 
@@ -519,7 +521,7 @@ class Report(object):
       # (3) DEAT
       deat = ind.death()
       if deat != None:
-        self._builder.put( " " + self._dic["died"] + " " )
+        self._builder.put_dagger()
         (d,p) = deat.dateplace()
         self._builder.put( date.formatdate(d) )
         self._builder.put( self.formatplace(p) )
@@ -770,7 +772,10 @@ class Builder(object):
       """Close a footnote."""
       print("}")
    def put_dagger(self):
-      """Emit the death dagger mark."""
+      """Emit the death marker at a narration site: the dagger
+      (†) in LaTeX.  Called wherever the report narrates a death
+      (event listings, child lines, vitals) in place of the
+      dictionary word, so that «død» in prose is never rewritten."""
       print("d. ")
    def end_paragraph(self):
       """End the current paragraph."""

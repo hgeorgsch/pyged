@@ -13,9 +13,12 @@ def bib_escape(x):
    """Escape a BibTeX field value: '&' means 'and' in author names."""
    return x.replace( "&", " and " )
 def char_escape(x):
-   """Escape LaTeX special characters (& % _ #), tie sentences
-   after periods, and render «død» as a dagger."""
-   return x.replace( "&", "\\&" ).replace( "%", "\\%" ).replace( "_", "\\_" ).replace( "#", "\\#" ).replace( ". ", ".\\ " ).replace( u"død", u"$\\dagger$" )
+   """Escape LaTeX special characters (& % _ #) and tie sentences
+   after periods.  The death dagger is not substituted here: it
+   is emitted deliberately via put_dagger() where the report
+   narrates a death, so words like «døde» or «dødsannonse» in
+   prose ride through verbatim (#5)."""
+   return x.replace( "&", "\\&" ).replace( "%", "\\%" ).replace( "_", "\\_" ).replace( "#", "\\#" ).replace( ". ", ".\\ " )
 def url_escape(x):
    """Escape # and % for use inside \\href; recurses over lists."""
    if hasattr(x, 'replace' ):
@@ -193,7 +196,15 @@ class texBuilder(object):
       """Close a footnote."""
       self.file.write( "}\n" )
    def put_dagger(self):
-      """Emit the death dagger mark."""
+      """Emit the death dagger mark, handling the running-text
+      joining state (newperiod/newsentence) exactly like put()."""
+      if self.newperiod:
+         self.newperiod = False
+      elif self.newsentence:
+         self.newsentence = False
+         self.file.write( ", " )
+      else:
+         self.file.write( " " )
       self.file.write( "$\\dagger$" )
    def end_paragraph(self):
       """End the current paragraph and reset the punctuation

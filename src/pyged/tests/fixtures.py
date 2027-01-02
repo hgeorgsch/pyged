@@ -175,6 +175,22 @@ REPORT_GED = TINY_GED.replace(
 )
 
 
+# A death fixture for the TeX report (#5): death events on the
+# reported person (event narration) and on her child (child-line
+# narration), plus a prose note carrying død-words that must ride
+# through verbatim instead of being rewritten to daggers.
+DEATH_GED = TINY_GED.replace(
+    "1 FAMS @F1@\r\n1 NOTE @N1@\r\n0 @I2@",
+    "1 DEAT\r\n2 DATE 15 APR 1950\r\n2 PLAC Bergen, Hordaland\r\n"
+    "1 NOTE Han døde i Bergen, sjå dødsannonse.\r\n"
+    "1 FAMS @F1@\r\n1 NOTE @N1@\r\n0 @I2@", 1
+).replace(
+    "0 @I3@ INDI\r\n1 NAME C /Test/\r\n1 SEX F\r\n1 FAMC @F1@",
+    "0 @I3@ INDI\r\n1 NAME C /Test/\r\n1 SEX F\r\n1 FAMC @F1@\r\n"
+    "1 DEAT\r\n2 DATE 3 MAR 1975", 1
+)
+
+
 # A citation fixture for the vault (#23): record-level sources on
 # the person (plain fields, with page) and the family (_TEX
 # entry), plus fallback-field and corporate-author sources in
