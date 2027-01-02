@@ -100,6 +100,60 @@ class ReportTotals(unittest.TestCase):
             shutil.rmtree(tmp, True)
 
 
+class FenceScan(unittest.TestCase):
+    """The fence scanner: renderer closers are never openers.
+
+    A bare `:::` closing a renderer-owned fence (.source-text,
+    provenance) used to be read as the opening line of a user
+    fence - spurious "unterminated fence" warnings on source
+    pages, and worse: with two renderer fences, the closers would
+    mispair and preserve the text between them as a user fence.
+    """
+
+    def scan(self, lines, label="vault/testpage.md"):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            preserved, remaining = mkmarkdown.extract_fences(
+                lines, label=label)
+        return preserved, remaining, err.getvalue()
+
+    def test_renderer_close_not_an_opener(self):
+        # the 14-page case: source-text block last in the body
+        lines = ["# Media S909", "",
+                 "::: {.source-text id=\"t1\"}",
+                 "Tekst.", ":::", ""]
+        preserved, remaining, err = self.scan(lines)
+        self.assertEqual(preserved, [])
+        self.assertEqual(err, "")
+        self.assertEqual(remaining, lines)
+
+    def test_two_renderer_fences_do_not_mispair(self):
+        lines = ["::: {.source-text id=\"t1\"}", "A.", ":::",
+                 "::: {.source-text id=\"t2\"}", "B.", ":::"]
+        preserved, remaining, err = self.scan(lines)
+        self.assertEqual(preserved, [])
+        self.assertEqual(err, "")
+
+    def test_user_fence_still_preserved(self):
+        lines = ["<!-- x -->", "",
+                 "::: {.callout}", "hand-added", ":::", ""]
+        preserved, _, err = self.scan(lines)
+        self.assertEqual(preserved,
+                         [("<!-- x -->",
+                           ["::: {.callout}", "hand-added", ":::"])])
+        self.assertEqual(err, "")
+
+    def test_unterminated_user_fence_warns_with_label(self):
+        # a genuinely unterminated user fence is real data loss
+        # (the re-render drops it): warn, and name the page
+        lines = ["::: {.callout}", "hand-added", ""]
+        preserved, _, err = self.scan(lines, label="person/I1.md")
+        self.assertEqual(preserved, [])
+        self.assertIn("person/I1.md", err)
+        self.assertIn("unterminated fence", err)
+        self.assertIn("::: {.callout}", err)
+
+
 class QuartoDefaults(unittest.TestCase):
     """The generated _quarto.yml: preview must nest under project.
 

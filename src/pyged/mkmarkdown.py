@@ -1246,18 +1246,23 @@ COMMENT_RE = re.compile(r"<!--.*?-->")
 OUR_TEXT_RE = re.compile(r'^::: \{\.source-text( id="t\d+")?\}$')
 
 
-def extract_fences(body_lines):
+def extract_fences(body_lines, label=None):
     """Pull vault-owned fences out of an existing page body.
 
     Returns (preserved, remaining) where preserved is a list of
     (anchor, fence_lines) - the anchor being the last HTML comment
     seen before the fence - and remaining the lines that are not
     part of a preserved fence.  Fences written by the renderer
-    (.source-text) are not preserved: they are regenerated.
+    (.source-text, provenance) are not preserved: they are
+    regenerated - and their closing lines are swallowed too, so a
+    bare `:::` is never mistaken for the opening line of a user
+    fence (which produced spurious "unterminated fence" warnings
+    and could mispair the closers of two renderer fences).
     """
     preserved = []
     remaining = []
     anchor = None
+    pending = None     # colons of an open renderer-owned fence
     i = 0
     n = len(body_lines)
     while i < n:
@@ -1265,9 +1270,20 @@ def extract_fences(body_lines):
         if l.strip() == "## Utvidelsar":
             # fences parked in the orphan section stay orphans
             anchor = None
+        if pending is not None:
+            c = FENCE_CLOSE_RE.match(l)
+            if c and len(c.group(1)) >= pending:
+                # the closing line of a renderer-owned fence
+                remaining.append(l)
+                pending = None
+                i += 1
+                continue
         m = FENCE_OPEN_RE.match(l)
-        if m and not OUR_TEXT_RE.match(l) \
-                and not PROV_OPEN_RE.match(l):
+        if m and (OUR_TEXT_RE.match(l) or PROV_OPEN_RE.match(l)):
+            # renderer-owned: regenerated, not preserved - but its
+            # closing line still needs swallowing (pending above)
+            pending = len(m.group(1))
+        elif m:
             rest = m.group(2).strip()
             cols = len(m.group(1))
             if rest == "" or rest.startswith("{"):
@@ -1281,8 +1297,8 @@ def extract_fences(body_lines):
                     preserved.append((anchor, body_lines[i:j + 1]))
                     i = j + 1
                     continue
-                print("Warning: unterminated fence dropped:\n  " + l,
-                      file=sys.stderr)
+                print(f"Warning: {label or 'page'}: unterminated fence "
+                      f"dropped:\n  " + l, file=sys.stderr)
         for c in COMMENT_RE.finditer(l):
             anchor = c.group(0)
         remaining.append(l)
@@ -1354,7 +1370,7 @@ def write_page(path, text):
             except ValueError:
                 old_body = None
             if old_body is not None:
-                preserved, _ = extract_fences(old_body)
+                preserved, _ = extract_fences(old_body, label=path)
                 if preserved:
                     fm, body = yamlged.page_split(text)
                     insert_fences(body, preserved, path)
