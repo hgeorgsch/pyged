@@ -215,6 +215,7 @@ CITE_GED = TINY_GED.replace(
 # A date fixture: a residence with a FROM/TO period (day-month
 # endpoints), an occupation with a month-year FROM, and a year-only
 # TO on a third person - the forms that used to leak raw (#30).
+# The occupation also carries an employer (#34).
 DATE_GED = TINY_GED.replace(
     "1 FAMS @F1@\r\n1 NOTE @N1@\r\n0 @I2@",
     "1 FAMS @F1@\r\n"
@@ -224,7 +225,7 @@ DATE_GED = TINY_GED.replace(
 ).replace(
     "0 @I4@ INDI\r\n1 NAME D /Test/\r\n1 SEX F",
     "0 @I4@ INDI\r\n1 NAME D /Test/\r\n1 SEX F\r\n"
-    "1 OCCU montør\r\n2 DATE FROM MAR 1938"
+    "1 OCCU montør\r\n2 AGNC BMV\r\n2 DATE FROM MAR 1938"
 )
 
 # Scratch directory for test artifacts: /tmp/opencode when it

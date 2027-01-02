@@ -810,8 +810,11 @@ def person_page(g, ind, yrec, bodymap):
                 EVENT_LABELS[tag], ev, x, tag))
     for ev in ind.children_tags("OCCU"):
         val = ev.value().strip()
-        label = f"Yrke: {val}" if val else "Yrke"
-        facts += wrap_disp("- " + event_text(label, ev, x, "OCCU"))
+        agnc = (ev.children_single_val("AGNC") or "").strip()
+        head = f"Yrke: {val}" if val else "Yrke"
+        if agnc:
+            head += f" ved {agnc}"
+        facts += wrap_disp("- " + event_text(head, ev, x, "OCCU"))
     for ev in ind.children_tags("RESI"):
         facts += wrap_disp("- " + event_text("Bustad", ev, x, "RESI"))
     for ev in ind.children_tags("EVEN"):
