@@ -1,11 +1,19 @@
 #-*- coding: utf-8 -*-
 
+"""
+Report auxiliaries: PAGE reference formatting, the term dictionary
+for the Norwegian report language, and the bins that sort an
+individual's child lines while narrating.
+"""
+
 class devnull():
    """
    A pseudo-list object, implementing the append() method, but
    does nothing, simply ignoring the data.
    """
-   def append(self,*a): pass
+   def append(self,*a):
+      """ Ignore the appended item. """
+      pass
 
 class unsupport():
    """
@@ -14,9 +22,12 @@ class unsupport():
    whenever an object is appended, but otherwise ignore the data.
    """
    def append(self,e): 
+      """ Warn about an unsupported tag and ignore it. """
       print("Warning! Unsupported tag.", e)
 
 def formatPageElement( p ):
+   """ Format one PAGE reference element ('page:17' becomes
+   's. 17'; unknown qualifiers pass through with a space). """
    l = [ x.strip() for x in p.split(":") ]
    if len(l) == 1: return l[0]
    if len(l) != 2: raise Exception( "Malformed page reference (" + p + ")." )
@@ -27,10 +38,15 @@ def formatPageElement( p ):
    elif l[0] == "street": return l[1]
    return l[0] + " " + l[1]
 def formatPage( p ):
+   """ Format a PAGE value as a list of display elements. """
    return [ formatPageElement(x) for x in p.split(",") ]
 
 class IndiBins(dict):
+   """ Bins sorting an individual's child lines by tag: events in
+   document order, known tags in named bins, and ignored tags
+   (CHAN, SEX, ...) discarded. """
    def add(self,e):
+      """ Sort one child line into its tag's bin. """
       k = e.tag()
       if k in self: self[k].append(e)
       else: self[None].append(e)

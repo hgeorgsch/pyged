@@ -1,39 +1,65 @@
-#! /usr/bin/python
+# -*- coding: utf-8 -*-
+"""TikZ graph figures from a GEDCOM file: relationship graphs,
+pedigrees and descendant trees.  The output needs LuaLaTeX
+(TikZ graph drawing):
 
-import codecs
+    python3 -m pyged.mkgraph -i webtrees/hgs.ged -I @I666@ -N 4
+"""
+
+import argparse
+import sys
 
 from .gedcom import Gedcom
-from .report import *
+from .report.graph import Graph, finddescendant
 from .report.tex import texBuilder
 
-import optparse
 
-parser = optparse.OptionParser()
-parser.add_option("-o", "--outfile",
-                help="Filename for TeX output", 
-		dest="outfile", default="pyged.tex" )
-parser.add_option("-i", "--gedcom",
-                help="Filename for GEDCOM source", 
-		dest="gedcom" )
-parser.add_option("-I", "--individual",
-                help="Key for the individual whose ancestry to report.",
-		dest="indi" )
-parser.add_option("-T", "--target",
-                help="Key for the individual to search.",
-		dest="target" )
-parser.add_option("-N", "--ngen",
-                help="Number of generations.",
-		dest="ngen" )
-parser.add_option("-F", "--figure",
-                help="Make a figure, as opposed to a standalone document.",
-		default=False,dest="figure",action="store_true" )
-(opt,args) = parser.parse_args()
+def main(argv=None):
+    """CLI: generate a TikZ graph figure from a GEDCOM file."""
+    ap = argparse.ArgumentParser(
+        description="Generate a TikZ graph figure from a GEDCOM "
+                    "file (compile with LuaLaTeX).")
+    ap.add_argument("-o", "--outfile", default="pyged.tex",
+                    help="output file name (default: pyged.tex)")
+    ap.add_argument("-i", "--gedcom", required=True,
+                    help="GEDCOM source file")
+    ap.add_argument("-I", "--individual", default=None,
+                    help="xref of the root individual (graph or "
+                         "pedigree)")
+    ap.add_argument("-T", "--target", default=None,
+                    help="xref of the target (relationship graph "
+                         "with -I)")
+    ap.add_argument("-N", "--ngen", type=int, default=None,
+                    help="number of generations (pedigree with -I, "
+                         "descendants with -T)")
+    ap.add_argument("-F", "--figure", action="store_true",
+                    help="make a figure rather than a standalone "
+                         "document")
+    args = ap.parse_args(argv)
 
-g = Gedcom( opt.gedcom )
-r = Graph(g,texBuilder(opt.outfile),figure=opt.figure)
-if opt.indi and opt.target:
-   r.mkgraph(opt.indi,opt.target)
-elif opt.indi and opt.ngen:
-   r.mkpedigree(opt.indi,int(opt.ngen))
-elif opt.target and opt.ngen:
-   r.mkdescendants(opt.target,int(opt.ngen))
+    if not ((args.individual and args.target)
+            or (args.individual and args.ngen)
+            or (args.target and args.ngen)):
+        ap.error("need -I and -T (relationship), -I and -N "
+                 "(pedigree), or -T and -N (descendants)")
+    if args.individual and args.target:
+        g = Gedcom(args.gedcom)
+        if finddescendant(g, args.individual, args.target) is None:
+            print(f"REFUSED: {args.target} is not a descendant of "
+                  f"{args.individual}", file=sys.stderr)
+            return 2
+    else:
+        g = Gedcom(args.gedcom)
+
+    r = Graph(g, texBuilder(args.outfile), figure=args.figure)
+    if args.individual and args.target:
+        r.mkgraph(args.individual, args.target)
+    elif args.individual and args.ngen:
+        r.mkpedigree(args.individual, args.ngen)
+    else:
+        r.mkdescendants(args.target, args.ngen)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

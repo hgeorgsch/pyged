@@ -37,6 +37,10 @@ from .notes import *
 import codecs
 
 def mkcitation(source,page=None,level=1,dict=None):
+   """A SOUR citation line (with an optional PAGE child); None when
+   no source is given."""
+   if not source:
+      return None
    src = Line( level=level, xref=None, tag="SOUR", value=source, dict=dict )
    if page:
       src.add_child_line( Line( level=level+1, xref=None, tag="PAGE", value=page, dict=dict ) )
@@ -55,11 +59,12 @@ def newIndividual(name,dict,source,page=None,gender="U",dead=True,subm=None):
      ind.add_child_line( Line( level=1, xref=None, tag="DEAT", value="Y", dict=dict ) )
    if subm:
      ind.add_child_line( Line( level=1, xref=None, tag="SUBM", value=subm, dict=dict) )
-   ind.add_source(source,page)
+   if source:
+     ind.add_source(source,page)
    dict.add_record(ind)
-   print "New individual"
-   print ind.gedcom()
-   print "END"
+   print("New individual")
+   print(ind.gedcom())
+   print("END")
    return ind
 
 def parse_individual(line,dict,source,page=None,dead=True,subm=None,gender="U"):
@@ -69,10 +74,10 @@ def parse_individual(line,dict,source,page=None,dead=True,subm=None,gender="U"):
    """
    line = line.strip()
    if line[0] == ">":
-      ref = line[1:].strip() 
-      ind = dict.get( ref ) 
-      print ref
-      print ind
+      ref = line[1:].strip()
+      ind = dict.get( ref )
+      print(ref)
+      print(ind)
       return ind
    L = line.split(";")
    name = L[0].strip()
@@ -87,19 +92,19 @@ def parse_individual(line,dict,source,page=None,dead=True,subm=None,gender="U"):
          assert line[-1] == ")"
          (b,d) = line[1:-1].split("-")
       elif line[0] == "<": # REFN
-	 if ref != None:
-	    raise ValueError, "Only one REFN per individual is supported."
-	 ref = line[1:].strip()
+         if ref != None:
+            raise ValueError("Only one REFN per individual is supported.")
+         ref = line[1:-1].strip()
          E.append( Line(1,None,"REFN",ref,dict) )
-         if dict._record_dict.has_key(ref):
-	    raise Exception, "Record with same REFN already exists"
+         if ref in dict._record_dict:
+            raise Exception("Record with same REFN already exists")
       elif line[0] == "[": # gender
-	 l = line[1:].strip()
-	 gender = l[0]
+         l = line[1:].strip()
+         gender = l[0]
       else: # NOTE
          E.append( NoteStructure(1,None,"NOTE",line,dict) )
    ind = newIndividual(name,dict,source,page,gender=gender,dead=False,subm=subm)
-   print ind
+   print(ind)
    if ref != None:
       dict._record_dict[ref] = ind
    for e in E:
@@ -118,59 +123,67 @@ def parse_individual(line,dict,source,page=None,dead=True,subm=None,gender="U"):
    return ind
 
 def parse_desc(file,dict,*a,**kw):
+   """
+   Parse a descendant-list text file and add its individuals and
+   families to the Gedcom dict.  Lines are 'no. fields' where no
+   numbers children, 'gm.'/'g.' add spouses (with marriage date
+   for 'g.'), and the directives source./page./subm./fam./merge.
+   set the context; see the README for the field grammar.
+   """
    f = codecs.open( file, "r", "UTF-8" )
    fam = None
    last = None
    for l in f:
       if l.strip() == "": continue
-      print "[parse]", l
+      print("[parse]", l)
       (no,line) = l.split(".",1)
       if no == "#": continue
       if no in [ "source", "page", "subm" ]:
          kw[no] = line.strip()
-	 continue
+         continue
       if no == "merge":
-	 L = [ dict.get(l.strip()) for l in line.split() ]
-	 for n in L[1:]:
-	    L[0].merge(n)
-	 continue
+         L = [ dict.get(l.strip()) for l in line.split() ]
+         for n in L[1:]:
+            L[0].merge(n)
+         continue
       if no == "fam":
          ref = line.strip()
          fam = dict.get( ref )
-	 print "Existing family"
-	 print fam.gedcom()
-	 last = None
+         print("Existing family")
+         print(fam.gedcom())
+         last = None
          continue
       if no == "g":
-	 # Get date of marriage
-	 (md,line) = line.split(";",1)
-	 md = md.strip()
-	 line = line.strip()
+         # Get date of marriage
+         (md,line) = line.split(";",1)
+         md = md.strip()
+         line = line.strip()
       ind = parse_individual(line,dict,*a,**kw)
       if ind == None:
-         print no,line
-	 raise ValueError, "Non-existent individual referenced."
+         print(no, line)
+         raise ValueError("Non-existent individual referenced.")
       if no == "":
          # Make family with current individual as spouse
-	 fam = Family( 0, None, "FAM", None, dict )
-	 dict.add_record( fam )
-	 fam.add_source(kw["source"],kw["page"])
-	 fam.add_spouse( ind )
+         fam = Family( 0, None, "FAM", None, dict )
+         dict.add_record( fam )
+         if kw.get("source"):
+            fam.add_source(kw["source"],kw.get("page"))
+         fam.add_spouse( ind )
          last = None
       elif no == "gm" or no == "g":
-	 if last == None:
-	    # add individual as spouse
-	    fam1 = fam
-	 else:
-	    # make new family with spouse
-	    fam1 = Family( 0, None, "FAM", None, dict )
-	    dict.add_record( fam1 )
-	    fam1.add_spouse(last)
-	 fam1.add_spouse(ind)
-	 e = Line( 1, None, "MARR", "Y", dict )
-	 if no == "g":
-	    e.add_child_line( Line( 2, None, "DATE", md, dict ) )
-	 fam1.add_child_line( e )
+         if last == None:
+            # add individual as spouse
+            fam1 = fam
+         else:
+            # make new family with spouse
+            fam1 = Family( 0, None, "FAM", None, dict )
+            dict.add_record( fam1 )
+            fam1.add_spouse(last)
+         fam1.add_spouse(ind)
+         e = Line( 1, None, "MARR", "Y", dict )
+         if no == "g":
+            e.add_child_line( Line( 2, None, "DATE", md, dict ) )
+         fam1.add_child_line( e )
       else:
          # Add individual as child
          fam.add_child(ind)
@@ -205,7 +218,7 @@ def parse_ahnentafel(file,*a,**kw):
       (no,ind) = parse_ahnen_line(l,*a,**kw)
       newdict[no] = ind
    f.close()
-   if not kw.has_key("page"): kw["page"] = None
+   if "page" not in kw: kw["page"] = None
    mkfam(newdict,source=kw["source"],page=kw["page"],dict=kw["dict"])
    return newdict[1]
 
@@ -220,5 +233,7 @@ def mkfam(newdict,source=None,page=None,dict=None):
       m = newdict.get(2*k+1)
       if not ( f or m ): continue
       fam = ind.add_parents( f, m )
-      fam.add_child_line( mkcitation( source, page, dict=dict ) )
+      mc = mkcitation( source, page, dict=dict )
+      if mc:
+         fam.add_child_line( mc )
       # TODO: make sure that the source is recorded in the family as well

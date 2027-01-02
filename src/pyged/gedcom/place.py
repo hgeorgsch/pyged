@@ -1,6 +1,11 @@
 #-*- coding: utf-8 -*-
 # $Id$
 
+"""
+Place names: a hierarchy of places (farm, parish, municipality,
+county, country) with Norwegian prepositions for each level.
+"""
+
 # Omit local context
 
 defaults = [
@@ -24,6 +29,8 @@ prepList = [ u"i", u"i", u"i", u"i",
             u"i", ]
 
 def parsePlace(s):
+   """ Split a GEDCOM PLAC value into its comma-separated parts,
+   outermost (place) first. """
    if s == None:
       return None
    elif s == "":
@@ -33,6 +40,8 @@ def parsePlace(s):
       return r
 
 class Place(object):
+   """ One node in the place hierarchy; the level decides the
+   preposition used to say «in» or «on» the place. """
    countries = {}
    def __init__(self,name,parent=None,short=None):
       self.name = name
@@ -101,13 +110,18 @@ class Place(object):
       else:
          return R
    def setShort(self,short):
+      """ Set the abbreviated form of the place name. """
       self.short = short
    def level(self):
+      """ The depth of this place in the hierarchy (0 for the
+      root). """
       if self.parent == None:
          return 0
       else:
          return 1 + self.parent.level()
    def preposition(self,lang=prepList):
+      """ The Norwegian preposition for this place's level
+      («i» or «på»). """
       return lang[self.level()]
    @classmethod
    def get(cls,s):

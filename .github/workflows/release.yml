@@ -1,0 +1,68 @@
+name: release
+
+# Tag-driven release: one build, one publication.  The tag name
+# routes the destination (CosmoSim pattern): an exact vX.Y.Z tag
+# publishes to PyPI and creates the GitHub release; anything else
+# (vX.Y.ZbN, vX.Y.ZrcN, or a mistyped tag) degrades to TestPyPI.
+# The GitHub release is created only after the PyPI upload
+# succeeds, so both records correspond to the same build.
+#
+# One-time setup (owner): configure trusted publishing on PyPI
+# and TestPyPI for this repository + this workflow, see
+# https://docs.pypi.org/trusted-publishers/
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write   # create the GitHub release
+  id-token: write   # PyPI trusted publishing
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Run the unittest suite
+        run: PYTHONPATH=src python3 -m unittest discover -s src/pyged/tests -t src
+
+      - name: Build sdist and wheel (once)
+        run: |
+          python -m pip install --quiet build
+          python -m build
+
+      - name: Route by tag
+        id: route
+        run: |
+          if [[ "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "repository=pypi" >> "$GITHUB_OUTPUT"
+          else
+            echo "repository=testpypi" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish to PyPI
+        if: steps.route.outputs.repository == 'pypi'
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+      - name: Publish to TestPyPI
+        if: steps.route.outputs.repository == 'testpypi'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+      - name: GitHub release (final tags only, after PyPI upload)
+        if: steps.route.outputs.repository == 'pypi'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes \
+            dist/*

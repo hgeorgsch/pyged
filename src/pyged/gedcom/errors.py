@@ -36,6 +36,7 @@ of the package.
 # Functions for error checking
 
 def valid_pointer(st):
+    """ True when st is a well-formed @XREF@ pointer. """
     s = st.strip()
     if len(s) < 3: return False
     else: return s[0] == "@" and s[-1] == "@"

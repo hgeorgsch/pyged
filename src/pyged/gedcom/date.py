@@ -50,7 +50,9 @@ class Date(object):
       """
       return ""
    def refdate(self):
-       return self
+      """ The proper date this date object represents; base dates
+      are their own reference. """
+      return self
    def __lt__(self,other):
        date0 = self.refdate()
        try:
@@ -110,6 +112,7 @@ class Date(object):
    def __ge__(self,other):
        return self.__gt__(other) or self.__eq__(other)
 class DateProper(Date): 
+   """ A plain calendar date (day, month, year), possibly B.C. """
    def __init__(self,parts):
       super(DateProper,self).__init__()
       self.BC = False
@@ -122,27 +125,39 @@ class DateProper(Date):
       if len(dat) > 0: self.day = int(dat.pop())
       assert len(dat) == 0
    def gedcom(self):
+      """ The date in GEDCOM DATE format. """
       R = ""
       if self.day != None: R += self.day + " "
       if self.month != None: R += months[self.month-1] + " "
       if self.year != None: R += self.year
       return R
 
-   def getDate(self): return (self.year,self.month,self.day)
-   def isBC(self): return self.BC
+   def getDate(self):
+      """ The date as a (year, month, day) tuple (None for the
+      parts not given). """
+      return (self.year,self.month,self.day)
+   def isBC(self):
+      """ True for B.C. dates. """
+      return self.BC
 
 class DateInterpreted(Date):
+   """ An INT (interpreted) date - not supported. """
    def __init__(self,dat):
       super(DateInterpreted,self).__init__()
       assert dat[0] == "INT"
       raise NotImplementedError( "Interpreted dates not supported." )
 class DatePhrase(Date):
+   """ A parenthesised date phrase, kept verbatim. """
    def __init__(self,dat):
       super(DatePhrase,self).__init__()
       self.date = dat
    def __str__(self): return " ".join(self.date)
-   def getDate(self): return self.date
-   def gedcom(self): return self.date
+   def getDate(self):
+      """ The phrase parts as a list. """
+      return self.date
+   def gedcom(self):
+      """ The phrase in GEDCOM DATE format. """
+      return self.date
 class DateApproximate(Date):
    """
    An approximate date, as defined in Gedcom by the CAL, EST, and ABT
@@ -153,18 +168,29 @@ class DateApproximate(Date):
       assert dat[0] in [ "CAL", "EST", "ABT" ]
       self.approximation = dat[0]
       self.date = makeDate( dat[1:] )
-   def getDate(self): return self.date
+   def getDate(self):
+      """ The approximated date object. """
+      return self.date
 class DateInterval(Date):
-   def getDate(self): return (self.start,self.end)
-   def refdate(self): 
-       if self.start != None: return self.start
-       else: return self.end
+   """ A FROM/TO period or BET/AND interval, with the endpoints as
+   start and end. """
+   def getDate(self):
+      """ The (start, end) pair; either may be None for open-ended
+      periods and ranges. """
+      return (self.start,self.end)
+   def refdate(self):
+      """ The start date (or the end, for a period with no
+      start). """
+      if self.start != None: return self.start
+      else: return self.end
 class DateRange(DateInterval):
    """
    A date approximated by a range, as defined in Gedcom by the
    BET/AND, BEF, and AFT keywords.
    """
-   def refdate(self): 
+   def refdate(self):
+       """ The start of the range, or the end for BEF dates
+       (start None). """
        if self.start != None: return self.start
        else: return self.end
    def __init__(self,dat):

@@ -1,4 +1,4 @@
-#16i-*- coding: utf-8 -*-
+#-*- coding: utf-8 -*-
 # $Id: report.py 768 2011-08-01 19:09:45Z georg $
 
 """
@@ -12,6 +12,7 @@ from . import date
 from queue import Queue
 
 def simplename(node):
+      """ A person's name and years as a short string. """
       fn = "%s %s" % node.name()
       by = node.birth_year()
       dy = node.death_year()
@@ -23,6 +24,7 @@ def simplename(node):
       return f"{fn} ({r})"
 
 def mklinesaux(l,n,r):
+        """ Append the lines of one subtree (numbered from n). """
         l.append( f"{n}. {simplename(r[0])}" )
         nx = r[1]
         if len(nx) == 0: 
@@ -31,17 +33,22 @@ def mklinesaux(l,n,r):
             mklinesaux(l,n+1,i)
 
 def mklines(r):
+   """ The direct-line tree as an indented, numbered plain-text
+   list (one line per person). """
    l = []
    mklinesaux(l,1,r)
    return l
 
 def mkqueueaux(q,n,r):
+   """ Queue one subtree (numbered from n). """
    q.put( (n, r[0]) )
    nx = r[1]
    for i in nx:
       mkqueueaux(q,n+1,i)
 
 def mkqueue(r):
+    """ The direct-line tree as a FIFO queue of (number, person),
+    for the Report list/listbio directors. """
     q = Queue()
     mkqueueaux(q,1,r)
     return q

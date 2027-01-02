@@ -48,6 +48,7 @@ from .errors import *
 from .notes import NoteStructure
 
 def parse_line(line):
+  """ Parse one GEDCOM line into (level, xref, tag, value). """
   line = line.strip("\r\n")
   level,rest = line.split(" ",1)
   level = int(level)
@@ -92,7 +93,9 @@ class Gedcom(Node):
           "NOTE" : "N",
           "OBJE" : "M",
           }
-    xref_next = { }
+    # xref_next is deliberately per-instance (set in _init): a
+    # shared class counter would leak between Gedcom files in the
+    # same process and collide with existing xrefs
 
 
     def __init__(self,file):
@@ -100,6 +103,7 @@ class Gedcom(Node):
         """
         Node.__init__(self)
         self._record_dict = {}
+        self.xref_next = {}
         self._current_level = -1
         self._current_line = self
         self._parse(file)
@@ -111,7 +115,10 @@ class Gedcom(Node):
         """
         return self._record_dict
 
-    def get(self,xref,*a): return self._record_dict.get(xref.strip(),*a)
+    def get(self,xref,*a):
+       """ The record with the given xref ('@I1@'), or a default.
+       REFN aliases resolve through the same dictionary. """
+       return self._record_dict.get(xref.strip(),*a)
     def individual_list(self):
         """ Return a list of all the individuals in the Gedcom file.  The
         individuals are in the same order as they appeared in the file.
@@ -224,7 +231,7 @@ class Gedcom(Node):
         self._current_line = e
 
     def _error(self,number,text):
-        error = "Gedcom format error on line " + unicode(number) + ': ' + text
+        error = "Gedcom format error on line " + str(number) + ': ' + text
         raise GedcomParseError(error)
 
     def getxref(self,tag=None):
@@ -253,10 +260,10 @@ class Gedcom(Node):
     def _print(self,file=None):
        if file != None:
           f = codecs.open( file, "w", "UTF-8" )
-          for e in self.line_list(): f.write( unicode(e) + "\n" )
+          for e in self.line_list(): f.write( str(e) + "\n" )
           f.close()
        else:
-          for e in self.line_list(): print( unicode(e) )
+          for e in self.line_list(): print( str(e) )
 
     def _assert(self,level=None):
        """
@@ -274,6 +281,8 @@ class Gedcom(Node):
 
     # Modifying the data structure
     def add_record(self,node):
+       """ Add a record to the file; an xref-less record gets the
+       next free xref for its tag. """
        ref = node.xref()
        if ref in self._record_dict:
           print( node.gedcom() )
@@ -290,6 +299,8 @@ class Gedcom(Node):
        self._record_dict[ref] = node
        node._init()
     def del_record(self,node):
+       """ Remove a record from the file's dictionary and line
+       tree. """
        del(self._record_dict[node.xref()])
        self.del_child_line(node)
 
