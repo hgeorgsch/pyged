@@ -17,10 +17,11 @@ import unittest
 
 from pyged import mkgraph, mkline, mkreport, mktexline
 from pyged.gedcom import Gedcom
+from pyged.report import Report
 from pyged.report.tex import (char_escape, makeBibtex,
                               makeBibtexMisc, texBuilder,
                               texChapterBuilder)
-from pyged.tests.fixtures import DEATH_GED, REPORT_GED
+from pyged.tests.fixtures import (DEATH_GED, REPORT_GED, TINY_GED)
 
 SCRATCH = "/tmp/opencode" if os.path.isdir("/tmp/opencode") else None
 
@@ -190,6 +191,57 @@ class DeathNarration(unittest.TestCase):
                         "occupation must precede the death")
         self.assertLess(deat, buri,
                         "death must precede the burial")
+
+
+class SharedHistoryBook(unittest.TestCase):
+    """#3: reports sharing one history dict form one book; an
+    individual reported in an earlier file is cross-referenced
+    (hyperlinked repeat header) instead of duplicated."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(dir=SCRATCH, prefix="pgtex-")
+        cls.gpath = os.path.join(cls.tmp, "x.ged")
+        with open(cls.gpath, "w", encoding="utf-8", newline="") as f:
+            f.write(TINY_GED)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, True)
+
+    def chapter(self, out, xrefs, history):
+        """Write one chapter file with its own Report."""
+        tex = os.path.join(self.tmp, out)
+        g = Gedcom(self.gpath)
+        r = Report(g, texChapterBuilder(tex, headertype="section"),
+                   history=history)
+        r.indireport(xrefs, header="Test")
+        with open(tex, encoding="utf-8") as f:
+            return f.read()
+
+    def test_cross_file_reference(self):
+        h = {}
+        a = self.chapter("a.tex", ["@I1@", "@I3@"], h)
+        b = self.chapter("b.tex", ["@I3@"], h)
+        self.assertIn("\\PersonHeader{2}{C Test}{@I3@}", a)
+        # chapter b cross-references the entry in chapter a:
+        # the original number, hyperlinked to the entry's label
+        self.assertIn("\\PersonRepeat{2}{1}{C Test}{@I3@}", b)
+        self.assertNotIn("\\PersonHeader", b)
+        self.assertNotIn("dotter til", b)  # no duplicated biography
+
+    def test_passing_reference_hyperlinked(self):
+        a = self.chapter("a.tex", ["@I1@", "@I3@"], {})
+        # I3's entry names her mother in passing; the reference
+        # to I1's entry (number 1) is hyperlinked to its label
+        self.assertIn("(\\hyperref[@I1@]{\\textsc{1}})", a)
+
+    def test_same_file_repeat_unchanged(self):
+        # within one report, a repeated individual still gets the
+        # repeat header pointing at its own first entry
+        a = self.chapter("a.tex", ["@I3@", "@I3@"], {})
+        self.assertIn("\\PersonHeader{1}{C Test}{@I3@}", a)
+        self.assertIn("\\PersonRepeat{1}{2}{C Test}{@I3@}", a)
 
 
 class DirectLine(unittest.TestCase):

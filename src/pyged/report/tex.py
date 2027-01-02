@@ -137,9 +137,15 @@ class texBuilder(object):
       self.file.write( "% " + str(x) + "\n" )
    def put_name(self,fn,sn,key=None,ref=None): 
       """Emit a name in running text (surname in small caps);
-      ref cross-references an existing report entry."""
+      ref cross-references an existing report entry - hyperlinked
+      to its label when the key is known, so the reference also
+      resolves across the files of a multi-file book (#3)."""
       if ref == None: s = "%s \\textsc{%s}" % (fn,sn,)
-      else: s =  "%s \\textsc{%s} (\\textsc{%s})" % (fn,sn,ref)
+      elif key == None:
+         s = "%s \\textsc{%s} (\\textsc{%s})" % (fn,sn,ref)
+      else:
+         s = ("%s \\textsc{%s} (\\hyperref[%s]{\\textsc{%s}})"
+              % (fn,sn,key,ref))
       self.file.write( s )
       self.newperiod = False
    def put_phead(self,fn,sn,no,key): 
@@ -147,8 +153,11 @@ class texBuilder(object):
       self.file.write( "\\PersonHeader{%s}{%s %s}{%s}\n\n" % (no,fn,sn,key) )
    def put_phead_repeat(self,fn,sn,no,ref,key): 
       """Emit a cross-reference header for an already reported
-      person (entry ref)."""
-      self.file.write( "\\PersonRepeat{%s}{%s}{%s %s}\n\n" % (ref,no,fn,sn) )
+      person (entry ref): hyperlinked to the entry's label, so it
+      resolves also when the entry lives in another file of a
+      shared-history book (#3)."""
+      self.file.write( "\\PersonRepeat{%s}{%s}{%s %s}{%s}\n\n"
+                       % (ref,no,fn,sn,key) )
    def put_subheader(self,header):
       """Emit a bold run-in sub-header."""
       self.file.write( "\\paragraph{%s}\n" % (header,) )
