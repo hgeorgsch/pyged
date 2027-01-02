@@ -61,7 +61,10 @@ Media records render as pages showing their artifact - images
 embed, Word documents as their extracted text and images, PDFs
 and other files as download links; source pages collect their
 OBJE artifacts under Vedlegg, and person/family pages embed
-photos (`_USE N` and non-photos stay links).  All of it is
+photos (`_USE N` and non-photos stay links) - each embed as a
+captioned Quarto figure: the media title and its descriptive
+NOTE form the caption, so many images per page stay readable.
+All of it is
 display-only body content, so the roundtrip proofs are
 unaffected.  The files are staged from the GEDCOM's media tree
 into `<vault>/media-files/` (gitignored; only what the rendered

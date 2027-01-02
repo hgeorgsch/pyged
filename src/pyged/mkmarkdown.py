@@ -40,31 +40,45 @@ MONTHS = {
 }
 
 def norw_date(raw):
-    """Prettify a GEDCOM DATE value as Norwegian text."""
+    """Prettify a GEDCOM DATE value as Norwegian text.
+
+    Qualifiers (ABT/AFT/BEF, BET/AND, FROM/TO) render as
+    Norwegian prose, with each endpoint formatted recursively -
+    day-month and month-year endpoints included.
+    """
     if raw is None:
         return ""
     s = raw.strip()
+    m = re.fullmatch(r"FROM (.+?)(?: TO (.+))?", s)
+    if m:
+        d1 = norw_date(m.group(1))
+        if m.group(2):
+            return f"frå {d1} til {norw_date(m.group(2))}"
+        return f"frå {d1}"
+    m = re.fullmatch(r"TO (.+)", s)
+    if m:
+        return f"til {norw_date(m.group(1))}"
+    m = re.fullmatch(r"BET (.+) AND (.+)", s)
+    if m:
+        return f"mellom {norw_date(m.group(1))} og {norw_date(m.group(2))}"
+    m = re.fullmatch(r"ABT (.+)", s)
+    if m:
+        return f"om lag {norw_date(m.group(1))}"
+    m = re.fullmatch(r"AFT (.+)", s)
+    if m:
+        return f"etter {norw_date(m.group(1))}"
+    m = re.fullmatch(r"BEF (.+)", s)
+    if m:
+        return f"før {norw_date(m.group(1))}"
     m = re.fullmatch(r"(\d{1,2}) ([A-Z]{3}) (\d{3,4})", s)
     if m and m.group(2) in MONTHS:
         return f"{int(m.group(1))}. {MONTHS[m.group(2)]} {m.group(3)}"
+    m = re.fullmatch(r"([A-Z]{3}) (\d{3,4})", s)
+    if m and m.group(1) in MONTHS:
+        return f"{MONTHS[m.group(1)]} {m.group(2)}"
     m = re.fullmatch(r"(\d{3,4})", s)
     if m:
         return s
-    m = re.fullmatch(r"ABT (\d{3,4})", s)
-    if m:
-        return f"om lag {m.group(1)}"
-    m = re.fullmatch(r"AFT (\d{3,4})", s)
-    if m:
-        return f"etter {m.group(1)}"
-    m = re.fullmatch(r"BEF (\d{3,4})", s)
-    if m:
-        return f"før {m.group(1)}"
-    m = re.fullmatch(r"BET (\d{3,4}) AND (\d{3,4})", s)
-    if m:
-        return f"mellom {m.group(1)} og {m.group(2)}"
-    m = re.fullmatch(r"FROM (\d{3,4}) TO (\d{3,4})", s)
-    if m:
-        return f"frå {m.group(1)} til {m.group(2)}"
     return s
 
 
@@ -297,7 +311,12 @@ def media_page(xref, rec, label):
     if dst is None or not os.path.exists(dst):
         body += wrap_disp(f"- {rel} (fila er ikkje stasjona)")
     elif kind == "image":
-        body += [f"![{titl or rel}]({media_href(rel)})"]
+        note = media_note_tree(rec)
+        if note:
+            body += figure_lines(xref, media_href(rel), None, note,
+                                 titl or rel)
+        else:
+            body += [f"![{titl or rel}]({media_href(rel)})"]
     elif kind == "docx":
         body += ["::: {.source-text}"]
         paras = [p for p in mediastore.docx_paragraphs(dst) if p]
@@ -523,6 +542,60 @@ def obje_media_xref(o):
     return v if v.startswith("@") else None
 
 
+def media_note(o):
+    """The descriptive NOTE text of a media record, or None.
+
+    CHAN provenance notes are nested deeper and never surface
+    here; xref-linked notes (none in the master) are skipped.
+    """
+    rec = getattr(o, "_record", None)
+    n = rec.children_single_tag("NOTE") if rec is not None else None
+    if n is None or (n.value() or "").strip().startswith("@"):
+        return None
+    text = " ".join(n.value_cont().split())
+    return text or None
+
+
+def media_note_tree(rec):
+    """The descriptive NOTE text of a media record tree, or None."""
+    for tag, val, kids in rec[2]:
+        if tag == "NOTE" and val and not val.strip().startswith("@"):
+            text = val
+            for t, v, _ in kids:
+                if t == "CONT":
+                    text += "\n" + (v or "")
+                elif t == "CONC":
+                    text += (v or "")
+            text = " ".join(text.split())
+            return text or None
+    return None
+
+
+def figure_lines(xref, href, title, note, alt):
+    """Markdown lines for an image as a captioned figure (issue 31).
+
+    The caption pairs the image with its title and its descriptive
+    NOTE; the fig- id makes it a crossreferenceable Quarto figure
+    («Figur N»).  Without anything to caption, the image stays a
+    plain (implicit) figure.
+    """
+    if title and note:
+        cap = f"**{title.rstrip('.')}.** {note}"
+    elif title:
+        cap = f"**{title}**"
+    elif note:
+        cap = note
+    else:
+        return [f"![{alt}]({href})"]
+    # empty alt: with a caption paragraph, a non-empty alt makes
+    # pandoc nest an implicit figure inside the Quarto float
+    lines = [f"![]({href})", ""]
+    lines += wrap_disp(cap)
+    if xref:
+        return [f"::: {{#fig-{pref(xref)}}}"] + lines + [":::"]
+    return lines
+
+
 def obje_link_lines(o):
     """Markdown lines for an OBJE link on a person or family page:
     an image embed when the file is staged and the record is marked
@@ -540,9 +613,10 @@ def obje_link_lines(o):
     if dst is None or not os.path.exists(dst):
         return wrap_disp(f"- {title or rel} "
                          f"({rel} - fila er ikkje stasjona)")
-    if kind == "image" and obje_use(o):
-        return [f"![{title or rel}]({media_href(rel)})"]
     x = obje_media_xref(o)
+    if kind == "image" and obje_use(o):
+        return figure_lines(x, media_href(rel), title,
+                            media_note(o), title or rel)
     label = title or rel
     if x is not None:
         return wrap_disp(f"- [{label}](../media/{pref(x)}.md)")
@@ -585,7 +659,8 @@ def artifact_lines(o):
     pagelink = (f"[heile dokumentet](../media/{pref(x)}.md)"
                 if x is not None else None)
     if kind == "image":
-        return head + [f"![{title or rel}]({href})"]
+        return figure_lines(x, href, title, media_note(o),
+                            title or rel)
     if kind == "docx":
         paras = [p for p in mediastore.docx_paragraphs(dst) if p]
         lines = head + ["::: {.source-text}"]

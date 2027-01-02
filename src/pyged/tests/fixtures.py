@@ -81,7 +81,8 @@ MEDIA_GED = TINY_GED.replace(
     "0 TRLR",
     "0 @M1@ OBJE\r\n"
     "1 FILE photos/test1.jpg\r\n2 FORM jpg\r\n3 TYPE photo\r\n"
-    "2 TITL Testbilete\r\n1 SOUR @S1@\r\n"
+    "2 TITL Testbilete\r\n1 NOTE Frå venstre Anna og Bo\r\n"
+    "1 SOUR @S1@\r\n"
     "0 @M2@ OBJE\r\n"
     "1 FILE docs/test2.docx\r\n2 FORM docx\r\n3 TYPE electronic\r\n"
     "2 TITL Testdokument\r\n1 CHAN\r\n2 DATE 1 JAN 2020\r\n"
@@ -210,6 +211,21 @@ CITE_GED = TINY_GED.replace(
     "0 TRLR"
 )
 
+
+# A date fixture: a residence with a FROM/TO period (day-month
+# endpoints), an occupation with a month-year FROM, and a year-only
+# TO on a third person - the forms that used to leak raw (#30).
+DATE_GED = TINY_GED.replace(
+    "1 FAMS @F1@\r\n1 NOTE @N1@\r\n0 @I2@",
+    "1 FAMS @F1@\r\n"
+    "1 RESI\r\n2 DATE FROM 1 JAN 1900 TO 1905\r\n"
+    "2 PLAC Bergen, Hordaland, Norge\r\n"
+    "1 NOTE @N1@\r\n0 @I2@"
+).replace(
+    "0 @I4@ INDI\r\n1 NAME D /Test/\r\n1 SEX F",
+    "0 @I4@ INDI\r\n1 NAME D /Test/\r\n1 SEX F\r\n"
+    "1 OCCU montør\r\n2 DATE FROM MAR 1938"
+)
 
 # Scratch directory for test artifacts: /tmp/opencode when it
 # exists (the local sandbox), else the system default (CI runners).

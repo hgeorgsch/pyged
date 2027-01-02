@@ -109,8 +109,7 @@ class MediaPages(unittest.TestCase):
     def test_image_page_embeds(self):
         b = body(self.vault, "media/M1.md")
         self.assertIn("**Testbilete**", b)
-        self.assertIn("![Testbilete](../media-files/photos/test1.jpg)",
-                      b)
+        self.assertIn("![](../media-files/photos/test1.jpg)", b)
 
     def test_docx_page_transcribes(self):
         b = body(self.vault, "media/M2.md")
@@ -171,8 +170,24 @@ class PersonEmbeds(unittest.TestCase):
     def test_photo_embeds(self):
         b = body(self.vault, "person/I1.md")
         self.assertIn("## Media", b)
-        self.assertIn("![Testbilete](../media-files/photos/test1.jpg)",
-                      b)
+        # the caption carries the title; the alt stays empty so
+        # pandoc does not nest an implicit figure in the float
+        self.assertIn("![](../media-files/photos/test1.jpg)", b)
+
+    def test_photo_is_a_captioned_figure(self):
+        # #31: the embed pairs the image with title and NOTE as a
+        # crossreferenceable Quarto figure
+        b = body(self.vault, "person/I1.md")
+        self.assertIn("::: {#fig-M1}", b)
+        self.assertIn("**Testbilete.** Frå venstre Anna og Bo", b)
+        self.assertIn(":::", b)
+
+    def test_media_page_shows_note_caption(self):
+        # the media page already titles the image in bold; the
+        # NOTE becomes the figure caption there
+        b = body(self.vault, "media/M1.md")
+        self.assertIn("::: {#fig-M1}", b)
+        self.assertIn("Frå venstre Anna og Bo", b)
 
     def test_pdf_stays_a_link(self):
         b = body(self.vault, "person/I1.md")

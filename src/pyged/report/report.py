@@ -308,7 +308,6 @@ class Report(object):
       # TODO clean up presentation of sources
       # OBJE
       for obj in event.children_tags("OBJE"):
-          print(obj.get_title())
           if not obj.get_use(): continue
           self._builder.put_image(obj)
       # Finalise
