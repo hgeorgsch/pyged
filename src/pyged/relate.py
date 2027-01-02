@@ -40,6 +40,7 @@ from .refresh import rewrite_vault
 
 
 class RelateError(Exception):
+    """Raised when a relationship cannot be established."""
     pass
 
 
@@ -150,6 +151,7 @@ def _do_child(records, target, c, new_name, report):
 
 
 def main(argv=None):
+    """CLI: establish or remove relationships (CLI subcommands)."""
     ap = argparse.ArgumentParser(
         description="Establish relationships in the markdown vault.")
     sub = ap.add_subparsers(dest="cmd", required=True)

@@ -37,6 +37,8 @@ from .notes import *
 import codecs
 
 def mkcitation(source,page=None,level=1,dict=None):
+   """A SOUR citation line (with an optional PAGE child); None when
+   no source is given."""
    if not source:
       return None
    src = Line( level=level, xref=None, tag="SOUR", value=source, dict=dict )
@@ -121,6 +123,13 @@ def parse_individual(line,dict,source,page=None,dead=True,subm=None,gender="U"):
    return ind
 
 def parse_desc(file,dict,*a,**kw):
+   """
+   Parse a descendant-list text file and add its individuals and
+   families to the Gedcom dict.  Lines are 'no. fields' where no
+   numbers children, 'gm.'/'g.' add spouses (with marriage date
+   for 'g.'), and the directives source./page./subm./fam./merge.
+   set the context; see the README for the field grammar.
+   """
    f = codecs.open( file, "r", "UTF-8" )
    fam = None
    last = None

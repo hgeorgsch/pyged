@@ -149,6 +149,7 @@ def sort_key(xref):
 def ordered_records(records):
     """Records in canonical order."""
     def key(item):
+        """Sort key: record type rank, then xref."""
         xref, rec = item
         try:
             trank = TYPE_ORDER.index(rec[0])
@@ -684,6 +685,7 @@ def _emit_line(prefix, val, level, out, width):
     tb = width - len(cont) - 1
 
     def emit_chunks(chunks, cprefix, cbb):
+        """Emit value chunks as CONC continuation lines."""
         for ch in chunks:
             for j, cc in enumerate(fold_chunks(ch, cbb)):
                 out.append(cprefix + " " + cc if cc != "" else cprefix)
@@ -707,12 +709,14 @@ def _emit_nodes(nodes, level, out, width):
 
 
 def emit_record(xref, rec, out, width):
+    """Emit one record's lines into out (edit.py's emit format)."""
     rtype, root_value, children = rec
     _emit_line(f"0 {xref} {rtype}", root_value, 0, out, width)
     _emit_nodes(children, 1, out, width)
 
 
 def emit_head(head, out, width):
+    """Emit the HEAD record's lines into out."""
     _emit_line("0 HEAD", head[1], 0, out, width)
     _emit_nodes(head[2], 1, out, width)
 

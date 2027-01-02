@@ -19,6 +19,7 @@ from .report.tex import texChapterBuilder
 
 
 def main(argv=None):
+    """CLI: generate a LaTeX direct-line report."""
     ap = argparse.ArgumentParser(
         description="Generate a LaTeX direct-line report between "
                     "two individuals in a GEDCOM file.")

@@ -216,6 +216,7 @@ def compare(master_text, vault_text):
 
 
 def main(argv=None):
+    """CLI: rebuild a GEDCOM file from a markdown vault."""
     ap = argparse.ArgumentParser(
         description="Rebuild a GEDCOM file from a markdown vault.")
     ap.add_argument("vault", help="vault directory")

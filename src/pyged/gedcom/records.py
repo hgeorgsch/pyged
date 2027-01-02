@@ -21,6 +21,12 @@
 #
 # Please see the GPL license at http://www.gnu.org/licenses/gpl.txt
 
+"""
+The GEDCOM record model: nodes, lines and the typed record
+classes (Individual, Family, Source, ...) with the family and
+relationship navigation used throughout pyged.
+"""
+
 # Standard libraries
 import string
 
@@ -83,6 +89,7 @@ class Node(object):
         for i in self._children_lines: yield i
 
     def del_child_line(self,line):
+        """ Remove a child line from this line """
         self._children_lines.remove(line)
     def add_child_line(self,line):
         """Add a child line to this line """
@@ -230,6 +237,8 @@ class Line(Node):
         return self._value
 
     def children_single_record(self, tag):
+        """ The record pointed to by the first child line with the
+        tag, or None """
         L = self.children_tag_records(tag)
         if len(L) == 0: return None
         else: return L[0]
@@ -297,6 +306,8 @@ class Record(Line):
 
         return retval
     def add_source(self,sour,page=None):
+       """ Add a source citation child (SOUR, optionally with a
+       PAGE sub-line) to this line. """
        level = self.level()+1
        src = Line( level=level, xref=None, tag="SOUR",
              value=sour, dict=self._dict )
@@ -307,11 +318,16 @@ class Record(Line):
        self.add_child_line( src )
        return src
 
-class Note(Record): pass
-class Multimedia(Record): pass
-class Repository(Record): pass
-class Source(Record): pass
-class Submitter(Record): pass
+class Note(Record): 
+    """ A NOTE record. """
+class Multimedia(Record):
+    """ An OBJE (media object) record. """
+class Repository(Record):
+    """ A REPO (archive/repository) record. """
+class Source(Record):
+    """ A SOUR (source) record. """
+class Submitter(Record):
+    """ A SUBM (submitter) record. """
 
 
 class Individual(Record):
@@ -344,6 +360,9 @@ class Individual(Record):
         else: return s.value()
 
     def parent_family(self):
+        """ The first family where this individual is a child
+        (adoptive and other extra families are ignored - see
+        parent_families()). """
         return self._parent_family
 
     def parent_families(self):
@@ -355,27 +374,34 @@ class Individual(Record):
         return self.children_tag_records("FAMC")
 
     def families(self):
+        """ The families where this individual is a spouse. """
         return self._families
 
     def father(self):
+       """ The father of this individual, or None. """
        if self.parent_family() != None:
           if self.parent_family().husband() != None:
              return self.parent_family().husband()
        return None
 
     def mother(self):
+       """ The mother of this individual, or None. """
        if self.parent_family() != None:
           if self.parent_family().wife() != None:
              return self.parent_family().wife()
        return None
 
     def children_count(self):
+        """ The number of children this individual has across all
+        its families. """
         retval = 0
         for f in self.families():
            retval += f.children_count()
         return retval
 
     def children(self):
+        """ The children of this individual, across all its
+        families. """
         retval = []
 
         for f in self.families():
@@ -507,6 +533,7 @@ class Individual(Record):
         format.
         """
         def ret_year(marr):
+            """ The marriage year as an integer ('' when undated). """
             if marr.date is None:
                 return ''
             return int(marr.year())
@@ -815,6 +842,9 @@ class Family(Record):
         
     # Modifier methods
     def add_spouse(self,ind,force=False,tag=None):
+       """ Record ind as a spouse of this family.  The role tag
+       (HUSB/WIFE) is chosen from ind's SEX unless given; a role
+       conflict raises unless force is set. """
        if self.xref() == None:
           raise ValueError( "Cannot add spouse to family without xref key." )
        if tag == None:
@@ -835,12 +865,16 @@ class Family(Record):
        ind.add_child_line( Line( 1, None, "FAMS", self.xref(), dict=self._dict ) )
 
     def add_husband(self,ind,force=False):
+       """ Record ind as the husband (HUSB) of this family. """
        return self.add_spouse(ind,force,"HUSB")
 
     def add_wife(self,ind,force=False):
+       """ Record ind as the wife (WIFE) of this family. """
        return self.add_spouse(ind,force,"WIFE")
 
     def add_child(self,ind,force=False):
+       """ Record ind as a child (CHIL) of this family, and this
+       family as ind's parent family (FAMC). """
        ref = ind.xref()
        self.add_child_line( Line( 1, None, "CHIL", ref, dict=self._dict ) )
        ind.add_child_line( Line( 1, None, "FAMC", self.xref(), dict=self._dict ) )
@@ -865,4 +899,7 @@ class Associate(Line):
        except:
           self._type = None
        Node._init(self)
-    def get_type(self): return self._type
+    def get_type(self):
+       """ The RELA (relationship) type of this association, or
+       None. """
+       return self._type

@@ -24,6 +24,13 @@ from .aux import *
 from queue import Queue
 
 class Report(object):
+   """
+   The Director of the report generator: walks a Gedcom object
+   and narrates it through a Builder (the abstract Builder below;
+   report.tex provides the LaTeX implementation).  The report
+   language is defined by a term dictionary, dic_norsk by default.
+   """
+
    __indicontext = True
 
    def __init__(self,file,builder=None,dic=dic_norsk):
@@ -206,6 +213,8 @@ class Report(object):
       self.make_reflist()
       self._builder.postamble()
    def make_reflist(self):
+      """Emit the BibTeX entry of every source cited in the
+      report, so the bibliography covers exactly what is cited."""
       for s in self.__reflist:
          if s == None:
             print(self)
@@ -215,6 +224,8 @@ class Report(object):
       return
 
    def event(self,ind,event):
+      """Narrate one event of an individual: its type, date and
+      place, citations, notes and media."""
       # text TYPE/event CAUS AGE ved AGNC, DATE på/i PLAC
       # NOTE/SOUR/OBJE
       tag    = event.tag()
@@ -363,6 +374,8 @@ class Report(object):
             quotes = node.children_tags("TEXT")
 
    def simplename(self,node):
+      """Narrate a person's name in passing (small caps surname);
+      persons already reported are cross-referenced instead."""
       (f,s) = node.name()
       ref = self.__history.get( node.xref() )
       self._builder.put_name(f,s,node.xref(),ref)
@@ -377,6 +390,7 @@ class Report(object):
       self._builder.put( r + ")" )
 
    def parents(self,node):
+      """Narrate an individual's parents ('son til X og Y')."""
       father = node.father()
       mother = node.mother()
       if father == None and mother == None: return
@@ -391,6 +405,10 @@ class Report(object):
          mother = self.simplename(mother)
 
    def spouse(self,fam,ind,short=False):
+      """Narrate a person's spouse: marriage date/place with
+      citations, the spouse's name, media, and family sources.
+      The wording distinguishes marriage, cohabitation and
+      unknown-partner cases."""
       marr = fam.marriage()
       # Different cases.
       # 1.  Spouse and children.
@@ -450,6 +468,8 @@ class Report(object):
       # TODO: Family events
 
    def child(self,ind):
+      """Narrate one child of a family (name plus birth/death
+      years; children with their own entry are cross-referenced)."""
       assert ind.tag() == "INDI"
       # (1) NAME
       key = ind.xref()
@@ -484,6 +504,8 @@ class Report(object):
          self._builder.put( "; " ) 
 
    def vitals(self,ind):
+      """Narrate the vital record lines: birth, parents and
+      death."""
       assert ind.tag() == "INDI"
       # (1) BIRT
       birt = ind.birth()
@@ -649,65 +671,126 @@ class Report(object):
         self._builder.put_subheader( self._dic.get("sources").capitalize() )
         for cit in L: self.citation(cit)
    def listbio(self,q):
-       lst = -1
-       while not q.empty():
-          (n, ind ) = q.get(False)
-          if n <= lst:
-              self._builder.put_shead(title="Alternativ line")
-          lst = n
-          self.individual( ind=ind, number=n )
+      """Report every individual in the queue with a full
+      biography; generation changes break the flow ('Alternativ
+      line' marks collateral lines)."""
+      lst = -1
+      while not q.empty():
+         (n, ind ) = q.get(False)
+         if n <= lst:
+             self._builder.put_shead(title="Alternativ line")
+         lst = n
+         self.individual( ind=ind, number=n )
    def list(self,q):
-       lst = -1
-       self._builder.put_enum_s()
-       while not q.empty():
-          (n, ind ) = q.get(False)
-          if n <= lst:
-              self._builder.put_enum_e()
-              self._builder.put_shead(title="Alternativ line")
-              self._builder.put_enum_s(n-1)
-          lst = n
-          self._builder.put_item_s( )
-          self.simplename( ind )
-          self._builder.put_item_e( )
-       self._builder.put_enum_e()
+      """Report every individual in the queue as a short entry in
+      a numbered list."""
+      lst = -1
+      self._builder.put_enum_s()
+      while not q.empty():
+         (n, ind ) = q.get(False)
+         if n <= lst:
+             self._builder.put_enum_e()
+             self._builder.put_shead(title="Alternativ line")
+             self._builder.put_enum_s(n-1)
+         lst = n
+         self._builder.put_item_s( )
+         self.simplename( ind )
+         self._builder.put_item_e( )
+      self._builder.put_enum_e()
 
 
 class Builder(object):
-   def put_url(self,url,text=None): 
+   """
+   The abstract Builder of the report generator: a plain-text
+   console default for every emitter.  A concrete builder
+   (report.tex.texBuilder for LaTeX) overrides the methods it
+   needs; the Director (Report) calls only these.
+   """
+   def put_url(self,url,text=None):
+      """Emit an external hyperlink."""
       if text == None: print( f"<URL:{url}>" )
       else: print( f"{text} <URL:{url}>" )
-   def put_cite(self,ref,quot=[],fq=[]): 
+   def put_cite(self,ref,quot=[],fq=[]):
+      """Emit a citation, optionally with source quotes."""
       print( "[{ref}]" )
    def put_comment(self,x):
-       pass
-   def put_name(self,fn,sn,key=None,ref=None): 
+      """Emit a comment (invisible in the final output)."""
+      pass
+   def put_name(self,fn,sn,key=None,ref=None):
+      """Emit a person's name in running text; ref cross-references
+      an existing report entry."""
       if ref == None: print("%s %s" % (fn,sn))
       else: print("%s %s (sjå %s)" % (fn,sn,ref) )
-   def put_phead(self,fn,sn,no,key): 
+   def put_phead(self,fn,sn,no,key):
+      """Emit the header of a new person entry (no is the entry
+      number, key the xref label)."""
       print("%s\t%s %s" % (no,fn,sn))
       print()
-   def put_phead_repeat(self,fn,sn,no,ref,key): 
+   def put_phead_repeat(self,fn,sn,no,ref,key):
+      """Emit a cross-reference header for a person already
+      reported under entry ref."""
       print("%s\t%s %s (sjå %s)" % (no,fn,sn,ref))
       print()
-   def put_subheader(self,header): print(header + ":")
-   def put_book_title(self,h): print(f" ###    {h}    ### " )
-   def put_shead(self,title=""): print("* " + title + "\n")
-   def put_chead(self,title=""): print("*" + title + "\n")
-   def put_image(self,*a): pass
-   def put_item_s(self): print("  + ")
-   def put_item_e(self): print()
-   def put_enum_s(self,n=0): print()
-   def put_enum_e(self): print()
-   def put_quot_s(self): print("«")
-   def put_quot_e(self): print("»")
-   def put_foot_s(self): print("{")
-   def put_foot_e(self): print("}")
-   def put_dagger(self): print("d. ")
-   def end_paragraph(self): print("\n\n")
-   def end_period(self): print(".  ")
-   def end_sentence(self): print(", ")
-   def put(self,x): print(x)
-   def preamble(self): pass
-   def postamble(self): pass
+   def put_subheader(self,header):
+      """Emit a bold run-in sub-header."""
+      print(header + ":")
+   def put_book_title(self,h):
+      """Emit the report title."""
+      print(f" ###    {h}    ### " )
+   def put_shead(self,title=""):
+      """Emit a section heading."""
+      print("* " + title + "\n")
+   def put_chead(self,title=""):
+      """Emit a chapter heading."""
+      print("*" + title + "\n")
+   def put_image(self,*a):
+      """Emit an image (media object)."""
+      pass
+   def put_item_s(self):
+      """Open a list item."""
+      print("  + ")
+   def put_item_e(self):
+      """Close a list item."""
+      print()
+   def put_enum_s(self,n=0):
+      """Open a numbered list, optionally continuing at n."""
+      print()
+   def put_enum_e(self):
+      """Close a numbered list."""
+      print()
+   def put_quot_s(self):
+      """Open a quotation."""
+      print("«")
+   def put_quot_e(self):
+      """Close a quotation."""
+      print("»")
+   def put_foot_s(self):
+      """Open a footnote."""
+      print("{")
+   def put_foot_e(self):
+      """Close a footnote."""
+      print("}")
+   def put_dagger(self):
+      """Emit the death dagger mark."""
+      print("d. ")
+   def end_paragraph(self):
+      """End the current paragraph."""
+      print("\n\n")
+   def end_period(self):
+      """End the current sentence with a period."""
+      print(".  ")
+   def end_sentence(self):
+      """Join two clauses of one sentence."""
+      print(", ")
+   def put(self,x):
+      """Emit running text."""
+      print(x)
+   def preamble(self):
+      """Emit whatever precedes the report body."""
+      pass
+   def postamble(self):
+      """Emit whatever follows the report body."""
+      pass
    def put_bib( self, xref, author, title, url, publication, notes ):
+     """Emit one bibliography entry."""
      pass

@@ -83,12 +83,15 @@ def pref(xref):
 
 
 def person_name(ind):
+    """The person's display name, or the bare xref when nameless."""
     first, last = ind.name()
     n = (first + " " + last).strip()
     return n if n else pref(ind.xref())
 
 
 def life_years(ind):
+    """The (birth–death) years suffix for a heading ('?' for the
+    unknown side; '' when neither is known)."""
     b, d = ind.birth_year(), ind.death_year()
     def f(y): return str(y) if y else "?"
     if b or d:
@@ -966,11 +969,13 @@ NORM = {"å": "å", "æ": "æ", "ø": "ø"}  # keep; sort key below
 
 
 def sortkey_name(ind):
+    """Person list sort key: surname, given name, xref."""
     first, last = ind.name()
     return (last.lower(), first.lower(), pref(ind.xref()))
 
 
 def write_lists(g, outdir, inds):
+    """Write the list pages (Personar, Kjelder)."""
     os.makedirs(os.path.join(outdir, "list"), exist_ok=True)
     path = os.path.join(outdir, "list", "personer.md")
     text = '---\ntitle: "Personar"\n---\n\n# Personar\n\n'
@@ -1265,6 +1270,7 @@ def cluster(g, xrefs):
     queue = []
 
     def person_sources(rec):
+        """Add the sources cited by rec to the cluster."""
         for s in rec.children_tags("SOUR"):
             v = s.value()
             if v.startswith("@"):
@@ -1273,12 +1279,14 @@ def cluster(g, xrefs):
                     sources.add(r.xref())
 
     def family_sources(fam):
+        """Add the family's own and event-cited sources."""
         for tag in ("MARR", "ENGA", "DIV", "DIVF"):
             for ev in fam.children_tags(tag):
                 person_sources(ev)
         person_sources(fam)
 
     def add_family(fam):
+        """Add a family and its members to the cluster."""
         if fam is None or fam.xref() in fams:
             return
         fams.add(fam.xref())
@@ -1290,6 +1298,8 @@ def cluster(g, xrefs):
             persons.add(c.xref())
 
     def expand_person(ind):
+        """Add a person to the cluster, then their parent and
+        spouse families."""
         if ind is None or ind.xref() in persons:
             return
         persons.add(ind.xref())
@@ -1495,6 +1505,7 @@ def stage_media(g, media_dir, outdir, only=None):
 
 
 def main(argv=None):
+    """CLI: render a GEDCOM file as a markdown vault."""
     ap = argparse.ArgumentParser(
         description="Render a GEDCOM file as a markdown vault.")
     ap.add_argument("gedcom", help="GEDCOM file")

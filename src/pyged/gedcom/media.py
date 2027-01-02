@@ -21,6 +21,10 @@
 #
 # Please see the GPL license at http://www.gnu.org/licenses/gpl.txt
 
+"""
+Media objects: the OBJE lines (links and records) with their
+file, form, title and the webtrees _USE display switch.
+"""
 from .errors import *
 from .records import Line
 from .notes import valid_url
@@ -78,17 +82,31 @@ class MediaObject(Line):
     ## def xref(self): 
        ## if self._record: return self._record.xref()
        ## else: return None
-    def is_url(self): 
+    def is_url(self):
+       """ True when the file value is an external URL. """
        return valid_url(self._file)
     def get_url(self):
+       """ The file value when it is a URL, else None. """
        if self.is_url(): return self._file
        else: return None
-    def get_file(self): return self._file
-    def get_form(self): return self._form
-    def get_use(self): 
+    def get_file(self):
+       """ The FILE value (a path or URL). """
+       return self._file
+    def get_form(self):
+       """ The FORM value (e.g. 'jpg'), or None. """
+       return self._form
+    def get_use(self):
+       """ The display switch: _USE (Y/N) on the line if present,
+       else photos are used and other types are not (webtrees
+       semantics). """
        if self._use == None:
           return (self.get_type() == "photo")
        else:
           return self._use
-    def get_type(self): return self._type
-    def get_title(self): return self._title
+    def get_type(self):
+       """ The TYPE value classifying the media (photo, book,
+       electronic, ...), or None. """
+       return self._type
+    def get_title(self):
+       """ The media object's title (FILE > TITL), or None. """
+       return self._title

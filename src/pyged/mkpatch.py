@@ -25,11 +25,14 @@ from .gedcom.records import Individual, Family
 
 
 def count_records(path):
+    """Parse a GEDCOM file and report its individual/family
+    counts."""
     g = Gedcom(path)
     return g
 
 
 def main(argv=None):
+    """CLI: apply a verified patch to a GEDCOM file."""
     ap = argparse.ArgumentParser(
         description="Apply a verified patch to a GEDCOM file.")
     ap.add_argument("patch", help="patch file")

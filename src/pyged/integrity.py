@@ -198,12 +198,15 @@ def reconcile(records, master=None, repair=False):
     report = []
 
     def fixed(msg):
+        """Record a message as a completed fix."""
         report.append(("fixed", msg))
 
     def warning(msg):
+        """Record a message as a warning."""
         report.append(("warning", msg))
 
     def error(msg):
+        """Record a message as a blocking error."""
         report.append(("error", msg))
 
     # -- deleted records: clean up references -------------------

@@ -221,6 +221,7 @@ def rewrite_vault(head, records, vault, master=None, check=None):
 
 
 def main(argv=None):
+    """CLI: make the markdown vault self-consistent."""
     ap = argparse.ArgumentParser(
         description="Make the markdown vault self-consistent.")
     ap.add_argument("vault", help="vault directory")

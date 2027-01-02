@@ -24,6 +24,12 @@
 #
 # To contact the author, see http://github.com/dijxtra/simplepyged
 
+"""
+Individual matching: MatchIndividual tests one individual against
+name/birth/date criteria; MatchList applies such criteria to a
+whole record list and returns those that match.
+"""
+
 from .records import Individual
 
 class MatchIndividual(object):
@@ -193,6 +199,8 @@ class MatchList(object):
 
     def __factory(self, method):
         def product(*args):
+            """ Apply one MatchIndividual criterion to every
+            record in the list, returning those that match. """
             return self.__abstract(method, *args)
         return product
         

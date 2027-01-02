@@ -17,6 +17,7 @@ from .gedcom.mkrecords import parse_ahnentafel, parse_desc
 
 
 def main(argv=None):
+    """CLI: import a text file into a GEDCOM file."""
     ap = argparse.ArgumentParser(
         description="Import a simple text file (ahnentafel or "
                     "descendant list) into a GEDCOM file.")

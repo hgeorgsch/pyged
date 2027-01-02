@@ -21,6 +21,8 @@ def pedigree(file,ref1,ngen=4):
       assert ind1 != None, "Root person not found."
       return mkpedigree(ind1,ngen)
 def mkpedigree(ind1,ngen):
+   """ The ancestor tree of ind1 as a nested (root, children)
+   tuple, ngen levels deep (children are the parents). """
    if ngen == 1:
        return (ind1,[])
    else:
@@ -35,6 +37,8 @@ def descendants(file,ref1,ngen=4):
       assert ind1 != None, "Root person not found."
       return mkdescendants(ind1,ngen)
 def mkdescendants(ind1,ngen):
+   """ The descendant tree of ind1 as a nested (root, children)
+   tuple, ngen levels deep. """
    if ngen == 1:
        return (ind1,[])
    else:
@@ -50,6 +54,8 @@ def finddescendant(file,ref1,ref2):
       assert ind2 != None, "Target person not found."
       return depthfirst(file,ind1,ind2)
 def depthfirst(file,ind1,ind2):
+   """ Search ind1's descendants for ind2; the path as a nested
+   (root, children) tuple, or None when unreachable. """
    r = [] ;
    for c in ind1.children():
        if c == ind2:
@@ -63,6 +69,8 @@ def depthfirst(file,ind1,ind2):
        return (ind1,r)
 
 def unfoldgraph(g,p=[]):
+    """ Flatten a nested (node, children) tree into a list of node
+    paths (one per leaf). """
     print( "g", type(g) )
     if isinstance(g,tuple): return unfoldgraph([g])
     if g == []:
@@ -89,6 +97,8 @@ figurepreamble = (u"\\begin{tikzpicture}\n")
 figurepostamble = u"\\end{tikzpicture}\n"
 
 def buildchildren(b,gs,edge="->"):
+    """ Emit the \\graph node specification for a family tree
+    tuple, generation by generation (a breadth-first walk). """
     q = Queue()
     d = dict()
     cdict = dict()
@@ -127,6 +137,8 @@ def buildtree(b,gs,edge="->"):
         b.put( ",\n " ) 
 
 def putnode(b,node):
+      """ Emit one graph node: the person's name and years in a
+      small box. """
       b.put( '"\\nodebox{\\raggedright ' ) 
       (f,s) = node.name()
       b.put_name(f,s)
@@ -141,6 +153,11 @@ def putnode(b,node):
       b.put( ' }" ' ) 
 
 class Graph(object):
+   """
+   The graph Director: renders family trees as TikZ \\graph
+   specifications through a Builder (relationships, pedigrees,
+   descendants).  The output needs LuaLaTeX graph drawing.
+   """
    __indicontext = True
 
    def __init__(self,file,builder=None,dic=dic_norsk,figure=False):
@@ -165,6 +182,8 @@ class Graph(object):
       self.printgraph(gs,header,abstract)
 
    def printgraph(self,gs,header=None,abstract=None,grow="down",edge="->"):
+      """ Emit a complete graph specification for a family tree
+      tuple (grow direction and edge style included). """
       self._builder.preamble( preamble=self._preamble )
       self._builder.put( "\\tikzstyle{every node}=[fill=blue!10,opacity=50]\n" )
       self._builder.put( "\\graph[layered layout,grow=" + grow + "] {\n" )

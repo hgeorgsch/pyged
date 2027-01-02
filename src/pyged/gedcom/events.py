@@ -75,12 +75,16 @@ class Event(object):
        return self.__gt__(other) or self.__eq__(other)
     # The following methods partially implement a Decorator pattern
     def tag(self):
+       """ The wrapped line's tag. """
        return self.line.tag()
     def value(self):
+       """ The wrapped line's value. """
        return self.line.value()
     def children_tags(self,*a,**kw):
+       """ The wrapped line's children with the given tag. """
        return self.line.children_tags(*a,**kw)
     def children_single_tag(self,*a,**kw):
+       """ The wrapped line's first child with the given tag. """
        return self.line.children_single_tag(*a,**kw)
     def children_single_val(self, tag):
         """ Returns value of a child tag"""
@@ -88,6 +92,7 @@ class Event(object):
 
     # Other methods
     def year(self):
+       """ The event year as an integer, or None when undated. """
        if self.date == None: R = None
        else: R = self.date.year
        return R

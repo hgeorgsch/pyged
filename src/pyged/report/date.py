@@ -31,6 +31,8 @@ __all__ = [ "formatdate" ]
 from pyged.gedcom.date import *
 
 def formatdate(dat,space=True):
+   """ Format a Date object as Norwegian display text (approximate
+   and range dates get their qualifiers). """
    if dat == None: return ""
    elif dat == "": return ""
    elif isinstance(dat,DateApproximate):

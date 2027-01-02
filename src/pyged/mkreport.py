@@ -19,6 +19,7 @@ from .report.tex import texBuilder, texChapterBuilder
 
 
 def main(argv=None):
+    """CLI: generate a narrative LaTeX report."""
     ap = argparse.ArgumentParser(
         description="Generate a narrative LaTeX report from a "
                     "GEDCOM file.")

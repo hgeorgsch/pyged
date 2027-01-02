@@ -21,12 +21,18 @@
 #
 # Please see the GPL license at http://www.gnu.org/licenses/gpl.txt
 
+"""
+Note structures: NOTE lines (inline text or pointers to NOTE
+records) and the URL check used by media objects.
+"""
+
 import codecs
 
 from .errors import *
 from .records import Line
 
 def valid_url(s):
+   """ True when s is a single http/https/ftp URL. """
    t = s.strip()
    if len(t.split()) > 1: return False
    if t[:7] == "http://": return True

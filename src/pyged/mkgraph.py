@@ -15,6 +15,7 @@ from .report.tex import texBuilder
 
 
 def main(argv=None):
+    """CLI: generate a TikZ graph figure from a GEDCOM file."""
     ap = argparse.ArgumentParser(
         description="Generate a TikZ graph figure from a GEDCOM "
                     "file (compile with LuaLaTeX).")

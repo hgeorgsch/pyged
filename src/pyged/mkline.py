@@ -12,6 +12,7 @@ from .report.directline import finddescendant, mklines
 
 
 def main(argv=None):
+    """CLI: print a plain-text line of descent."""
     ap = argparse.ArgumentParser(
         description="Print the direct line of descent between two "
                     "individuals in a GEDCOM file, as plain text.")

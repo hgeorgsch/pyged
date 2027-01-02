@@ -144,9 +144,11 @@ class GedcomFile(object):
             self.blocks[xref] = (start, len(self.lines))
 
     def text(self):
+        """The file as text, with its original newline style."""
         return self.newline.join(self.lines) + self.newline
 
     def block(self, xref):
+        """The (start, end) line-index range of a record's block."""
         if xref == "HEAD":
             if self.head is None:
                 raise PatchError("no HEAD record")
