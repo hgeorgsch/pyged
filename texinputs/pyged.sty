@@ -122,6 +122,8 @@
 % Header for a new individual (typically a subsection)
 % Use \PersonRepeat when an individual is repeated,
 % and only a reference to the original inclusion is desired.
+% The reference is hyperlinked to the original entry's label,
+% so it resolves also across the files of a multi-file book.
 \newcommand{\PersonHeader}[3]{%
   \ifgensection\subsection*{#1 #2}\relax
     \ifx\chapter\undefined
@@ -134,10 +136,10 @@
 \ifgensection\let\size@person=\size@subsection\relax
   \else\let\size@person=\size@section
 \fi
-\newcommand{\PersonRepeat}[3]{%
+\newcommand{\PersonRepeat}[4]{%
   \vskip 3.25ex\@plus 1ex \@minus .2ex\relax
   \par\begingroup\raggedsection\normalfont\sectfont\nobreak\size@person
-  #2 #3 \textrm{(See #1)}\endgroup\par
+  #2 #3 \textrm{(sjå \hyperref[#4]{nr.~#1})}\endgroup\par
   \vskip 0ex \@plus .2ex\relax
 }
 

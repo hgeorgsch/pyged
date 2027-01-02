@@ -205,6 +205,21 @@ drawing).  Chapters and sections (`mkreport -c` / `-s`) are
 fragments for a parent document: the `\graphicspath` hint is
 written as a comment to move into the parent's preamble.
 
+Multi-file books share one history: pass the same dict as
+`Report(gedcom, builder, history=h)` to every chapter's Report
+(the `mktex.py`-style builds), and a person already reported in
+an earlier chapter is cross-referenced - «Erik Hansson (sjå
+nr. 12)», hyperlinked to the original entry's label - instead
+of being re-reported in full.  Labels are the xrefs
+(`\label{@I8973@}`), so references resolve across the combined
+book.  Private histories (the default) behave as before.
+
+Two narration conventions: death renders as the dagger (†)
+where the report narrates it - event listings and child lines -
+and the word «død» elsewhere (notes, source quotes: «døde»,
+«dødsannonse») is never rewritten; death is narrated last among
+an entry's events, after the life events and before burial.
+
 ## Large site builds
 
 Rendering the full site with quarto runs one pandoc conversion

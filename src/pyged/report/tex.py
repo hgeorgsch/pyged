@@ -13,9 +13,12 @@ def bib_escape(x):
    """Escape a BibTeX field value: '&' means 'and' in author names."""
    return x.replace( "&", " and " )
 def char_escape(x):
-   """Escape LaTeX special characters (& % _ #), tie sentences
-   after periods, and render «død» as a dagger."""
-   return x.replace( "&", "\\&" ).replace( "%", "\\%" ).replace( "_", "\\_" ).replace( "#", "\\#" ).replace( ". ", ".\\ " ).replace( u"død", u"$\\dagger$" )
+   """Escape LaTeX special characters (& % _ #) and tie sentences
+   after periods.  The death dagger is not substituted here: it
+   is emitted deliberately via put_dagger() where the report
+   narrates a death, so words like «døde» or «dødsannonse» in
+   prose ride through verbatim (#5)."""
+   return x.replace( "&", "\\&" ).replace( "%", "\\%" ).replace( "_", "\\_" ).replace( "#", "\\#" ).replace( ". ", ".\\ " )
 def url_escape(x):
    """Escape # and % for use inside \\href; recurses over lists."""
    if hasattr(x, 'replace' ):
@@ -134,9 +137,15 @@ class texBuilder(object):
       self.file.write( "% " + str(x) + "\n" )
    def put_name(self,fn,sn,key=None,ref=None): 
       """Emit a name in running text (surname in small caps);
-      ref cross-references an existing report entry."""
+      ref cross-references an existing report entry - hyperlinked
+      to its label when the key is known, so the reference also
+      resolves across the files of a multi-file book (#3)."""
       if ref == None: s = "%s \\textsc{%s}" % (fn,sn,)
-      else: s =  "%s \\textsc{%s} (\\textsc{%s})" % (fn,sn,ref)
+      elif key == None:
+         s = "%s \\textsc{%s} (\\textsc{%s})" % (fn,sn,ref)
+      else:
+         s = ("%s \\textsc{%s} (\\hyperref[%s]{\\textsc{%s}})"
+              % (fn,sn,key,ref))
       self.file.write( s )
       self.newperiod = False
    def put_phead(self,fn,sn,no,key): 
@@ -144,8 +153,11 @@ class texBuilder(object):
       self.file.write( "\\PersonHeader{%s}{%s %s}{%s}\n\n" % (no,fn,sn,key) )
    def put_phead_repeat(self,fn,sn,no,ref,key): 
       """Emit a cross-reference header for an already reported
-      person (entry ref)."""
-      self.file.write( "\\PersonRepeat{%s}{%s}{%s %s}\n\n" % (ref,no,fn,sn) )
+      person (entry ref): hyperlinked to the entry's label, so it
+      resolves also when the entry lives in another file of a
+      shared-history book (#3)."""
+      self.file.write( "\\PersonRepeat{%s}{%s}{%s %s}{%s}\n\n"
+                       % (ref,no,fn,sn,key) )
    def put_subheader(self,header):
       """Emit a bold run-in sub-header."""
       self.file.write( "\\paragraph{%s}\n" % (header,) )
@@ -193,7 +205,15 @@ class texBuilder(object):
       """Close a footnote."""
       self.file.write( "}\n" )
    def put_dagger(self):
-      """Emit the death dagger mark."""
+      """Emit the death dagger mark, handling the running-text
+      joining state (newperiod/newsentence) exactly like put()."""
+      if self.newperiod:
+         self.newperiod = False
+      elif self.newsentence:
+         self.newsentence = False
+         self.file.write( ", " )
+      else:
+         self.file.write( " " )
       self.file.write( "$\\dagger$" )
    def end_paragraph(self):
       """End the current paragraph and reset the punctuation

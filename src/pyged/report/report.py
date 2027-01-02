@@ -33,16 +33,22 @@ class Report(object):
 
    __indicontext = True
 
-   def __init__(self,file,builder=None,dic=dic_norsk):
+   def __init__(self,file,builder=None,dic=dic_norsk,history=None):
       """
       Instantiate a report.
 
       :param Gedcom file:  :class:`Gedcom` object containing the family tree
       :param Builder builder:  The Builder object producing output
       :param dict dic:  The dictionary defining the output language
+      :param dict history:  Shared report history for multi-file
+         reports (#3): pass the same dict to every Report writing
+         one book, and individuals already reported in an earlier
+         file are cross-referenced (a hyperlinked repeat header)
+         instead of being re-reported in full.  The default
+         (None) gives the report a private history as before.
       """
       self.__file = file
-      self.__history = {}
+      self.__history = history if history != None else {}
       self.__reflist = set()
       self.__context = []
       if builder == None: self._builder = Builder()
@@ -61,11 +67,17 @@ class Report(object):
 
    def history_add(self,ind,no):
       """
-      Record the given individual ind as included in the report under Entry no.
+      Record the given individual ind as included in the report
+      under Entry no.  The history value is (no, file): the entry
+      number and the basename of the output file whose builder
+      reported it - the file name lets later files in a shared-
+      history book tell same-file repeats from cross-file ones.
       """
       key = ind.xref()
       refno = self.__history.get( key )
-      if refno == None: self.__history[key] = no
+      if refno == None:
+          self.__history[key] = (no,
+                                 getattr(self._builder,"basename",None))
       return self.__history[key] 
 
    # String formatting
@@ -266,8 +278,10 @@ class Report(object):
       elif tag == "OCCU":
          self._builder.put( val )
       else:
-         tx = self._dic.get(tag,tag)
-         self._builder.put( tx )
+         if tag == "DEAT": self._builder.put_dagger()
+         else:
+            tx = self._dic.get(tag,tag)
+            self._builder.put( tx )
          if type != None: self._builder.put( "(" + type + ")" )
       self._builder.put( " " )
       # CAUS
@@ -323,7 +337,8 @@ class Report(object):
 
       (fn,sn) = ind.name()
       ref = self.__history.get(ind.xref())
-      self._builder.put_name(fn,sn,ind.xref(),ref)
+      self._builder.put_name(fn,sn,ind.xref(),
+                             ref[0] if ref != None else None)
 
       if t: self._builder.put( "(" + t + ")" )
       self._builder.end_period()
@@ -377,7 +392,8 @@ class Report(object):
       persons already reported are cross-referenced instead."""
       (f,s) = node.name()
       ref = self.__history.get( node.xref() )
-      self._builder.put_name(f,s,node.xref(),ref)
+      self._builder.put_name(f,s,node.xref(),
+                             ref[0] if ref != None else None)
       if ref != None: return
       by = node.birth_year()
       dy = node.death_year()
@@ -450,7 +466,8 @@ class Report(object):
         self._builder.put( " " + self._dic["with"] + " " )
         (fn,sn) = ind.name()
         ref = self.__history.get(ind.xref())
-        self._builder.put_name(fn,sn,ind.xref(),ref)
+        self._builder.put_name(fn,sn,ind.xref(),
+                               ref[0] if ref != None else None)
         if ref != None and short: 
             self._builder.end_period()
             return
@@ -474,7 +491,8 @@ class Report(object):
       key = ind.xref()
       ref = self.__history.get(key)
       (fn,sn) = ind.name()
-      self._builder.put_name(fn,sn,key,ref)
+      self._builder.put_name(fn,sn,key,
+                             ref[0] if ref != None else None)
 
       # If the child has his/her own entry, we are done.
       if ref != None: return 
@@ -489,11 +507,11 @@ class Report(object):
       # (3) DEAT
       deat = ind.death()
       if deat != None:
-        self._builder.put( " " + self._dic["died"] + " " )
+        self._builder.put_dagger()
         (d,p) = deat.dateplace()
         self._builder.put( date.formatdate(d) )
         self._builder.put( self.formatplace(p) )
-      # (4) DEAT
+      # (4) FAMS
       for n in ind.children_tag_records("FAMS"):
          if ind.sex() == "M": spouse = n.wife()
          elif ind.sex() == "F": spouse = n.husband() 
@@ -519,7 +537,7 @@ class Report(object):
       # (3) DEAT
       deat = ind.death()
       if deat != None:
-        self._builder.put( " " + self._dic["died"] + " " )
+        self._builder.put_dagger()
         (d,p) = deat.dateplace()
         self._builder.put( date.formatdate(d) )
         self._builder.put( self.formatplace(p) )
@@ -538,13 +556,22 @@ class Report(object):
 
       # check if the person has already been included
       ref = self.__history.get(key)
-      if ref != None and ref < number:
+      if ref != None:
+          samefile = (ref[1] ==
+                      getattr(self._builder,"basename",None))
+          if samefile and ref[0] >= number:
+              # a same-file forward reference: this is the
+              # entry's own turn (history was filled at queue
+              # time), so report in full
+              return self.new_individual(ind,number)
+          # an earlier entry - in this file, or in an earlier
+          # file of a shared-history book (#3): cross-reference
+          # the original entry (hyperlinked) instead of
+          # duplicating the biography
           (fn,sn) = ind.name()
-          self._builder.put_phead_repeat(fn,sn,number,ref,key)
-          return ref
-      else:
-          # Make a complete new entry
-          return self.new_individual(ind,number)
+          self._builder.put_phead_repeat(fn,sn,number,ref[0],key)
+          return ref[0]
+      return self.new_individual(ind,number)
 
    def new_individual(self,ind,number):
       """
@@ -571,28 +598,26 @@ class Report(object):
       self._builder.end_sentence()
 
 
-      # (3) vitals (birth and parents)
+      # (3) vitals (birth and parents); the death is narrated
+      # last among the events below (#6)
       birt = ind.birth()
       if birt != None: self.event( ind, birt )
       self.parents( ind )
       self._builder.end_period()
-      deat = ind.death()
-      if deat != None: self.event( ind, deat )
-      self._builder.end_period()
       self._builder.end_paragraph()
 
-      # (4) biography (events)
-      evs = [ Event(e) for e in rec[None] 
-              if ( e.tag() != "BIRT" and e.tag() != "DEAT" ) ]
+      # (4) biography (events) - the life events sorted by date,
+      # then death last, with burial/cremation after it (#6)
+      evs = [ Event(e) for e in rec[None]
+              if e.tag() not in ("BIRT", "DEAT", "BURI", "CREM") ]
       evs.sort()
       for e in evs:
          self.event( ind, e )
-      #self.vitals(ind)
-      # CHR
-      # other
-      # DEAT 
-      # BURI 
-      # PROB
+      tail = [ Event(e) for e in rec[None]
+               if e.tag() in ("DEAT", "BURI", "CREM") ]
+      tail.sort()
+      for e in tail:
+         self.event( ind, e )
       self._builder.end_period()
       self._builder.end_paragraph()
 
@@ -613,7 +638,12 @@ class Report(object):
          short = False
          if spouse != None:
            sref = self.__history.get( spouse.xref() )
-           if sref != None and sref < number: short = True
+           # shorten only for an earlier entry in the same file:
+           # a cross-file entry (#3) leaves the children to be
+           # narrated here, where the family belongs
+           if sref != None \
+              and sref[1] == getattr(self._builder,"basename",None) \
+              and sref[0] < number: short = True
          self.spouse( n, spouse, short )
          if short: continue
          cc = n.children_count_exact()
@@ -770,7 +800,10 @@ class Builder(object):
       """Close a footnote."""
       print("}")
    def put_dagger(self):
-      """Emit the death dagger mark."""
+      """Emit the death marker at a narration site: the dagger
+      (†) in LaTeX.  Called wherever the report narrates a death
+      (event listings, child lines, vitals) in place of the
+      dictionary word, so that «død» in prose is never rewritten."""
       print("d. ")
    def end_paragraph(self):
       """End the current paragraph."""
