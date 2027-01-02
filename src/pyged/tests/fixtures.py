@@ -175,13 +175,18 @@ REPORT_GED = TINY_GED.replace(
 )
 
 
-# A death fixture for the TeX report (#5): death events on the
-# reported person (event narration) and on her child (child-line
-# narration), plus a prose note carrying død-words that must ride
-# through verbatim instead of being rewritten to daggers.
+# A death fixture for the TeX report (#5, #6): death events on
+# the reported person (event narration) and on her child (child-
+# line narration), a prose note carrying død-words that must ride
+# through verbatim instead of being rewritten to daggers, and an
+# undated occupation + burial so tests can pin death narrated
+# last (after life events, before burial) rather than merely in
+# chronological order.
 DEATH_GED = TINY_GED.replace(
     "1 FAMS @F1@\r\n1 NOTE @N1@\r\n0 @I2@",
+    "1 OCCU montør\r\n"
     "1 DEAT\r\n2 DATE 15 APR 1950\r\n2 PLAC Bergen, Hordaland\r\n"
+    "1 BURI\r\n2 DATE 20 APR 1950\r\n"
     "1 NOTE Han døde i Bergen, sjå dødsannonse.\r\n"
     "1 FAMS @F1@\r\n1 NOTE @N1@\r\n0 @I2@", 1
 ).replace(

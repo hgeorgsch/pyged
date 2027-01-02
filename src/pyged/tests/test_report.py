@@ -177,6 +177,20 @@ class DeathNarration(unittest.TestCase):
                   "Må vera død"):
             self.assertEqual(char_escape(s), s)
 
+    def test_death_narrated_last(self):
+        # #6: death leaves the vitals paragraph and is narrated
+        # after the life events, with burial after it - the
+        # occupation has no date, so chronological sorting alone
+        # would put it after the dated death
+        tex = self.flat()
+        occu = tex.index("ontør")   # capitalised at sentence start
+        deat = tex.index("$\\dagger$")
+        buri = tex.index("gravlagd")
+        self.assertLess(occu, deat,
+                        "occupation must precede the death")
+        self.assertLess(deat, buri,
+                        "death must precede the burial")
+
 
 class DirectLine(unittest.TestCase):
 

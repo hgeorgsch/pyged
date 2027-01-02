@@ -573,28 +573,26 @@ class Report(object):
       self._builder.end_sentence()
 
 
-      # (3) vitals (birth and parents)
+      # (3) vitals (birth and parents); the death is narrated
+      # last among the events below (#6)
       birt = ind.birth()
       if birt != None: self.event( ind, birt )
       self.parents( ind )
       self._builder.end_period()
-      deat = ind.death()
-      if deat != None: self.event( ind, deat )
-      self._builder.end_period()
       self._builder.end_paragraph()
 
-      # (4) biography (events)
-      evs = [ Event(e) for e in rec[None] 
-              if ( e.tag() != "BIRT" and e.tag() != "DEAT" ) ]
+      # (4) biography (events) - the life events sorted by date,
+      # then death last, with burial/cremation after it (#6)
+      evs = [ Event(e) for e in rec[None]
+              if e.tag() not in ("BIRT", "DEAT", "BURI", "CREM") ]
       evs.sort()
       for e in evs:
          self.event( ind, e )
-      #self.vitals(ind)
-      # CHR
-      # other
-      # DEAT 
-      # BURI 
-      # PROB
+      tail = [ Event(e) for e in rec[None]
+               if e.tag() in ("DEAT", "BURI", "CREM") ]
+      tail.sort()
+      for e in tail:
+         self.event( ind, e )
       self._builder.end_period()
       self._builder.end_paragraph()
 
