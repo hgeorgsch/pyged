@@ -215,6 +215,36 @@ preview` (crashes twice, then serves fine on the third run);
 retry the preview command when it dies during "Preparing to
 preview".
 
+## Text import
+
+Bulk data entry from simple text formats (issue #24) - for the
+transcription session where a source yields a whole family group
+or ahnentafel at once:
+
+```sh
+# ahnentafel: numbered ancestors
+python3 -m pyged.importtext -i base.ged -o out.ged \
+    -s "@S17@" -p "page:32" --ancestors ahn.txt
+
+# descendant list: couples, marriages, children
+python3 -m pyged.importtext -i base.ged -o out.ged \
+    -s "@S17@" --descendants desc.txt
+```
+
+Both formats use `;`-separated fields per person - name,
+`(birth-death)` years, `<REFN>`, `[gender]`, and free-text notes:
+
+```text
+1. Anna /Test/; (1900-1990); [F] notattekst
+```
+
+The descendant list additionally numbers children, supports
+`gm.`/`g.` for spouses and marriage dates, and `source.`/`page.`
+directives (see `pyged.gedcom.mkrecords` for the full grammar).
+The formats and this tool are under construction - new records
+are added directly to the output file, so review it as an
+evidence card before it touches the master.
+
 ## Documentation and Examples
 
 + Documentation under `docs/`

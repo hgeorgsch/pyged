@@ -92,7 +92,9 @@ class Gedcom(Node):
           "NOTE" : "N",
           "OBJE" : "M",
           }
-    xref_next = { }
+    # xref_next is deliberately per-instance (set in _init): a
+    # shared class counter would leak between Gedcom files in the
+    # same process and collide with existing xrefs
 
 
     def __init__(self,file):
@@ -100,6 +102,7 @@ class Gedcom(Node):
         """
         Node.__init__(self)
         self._record_dict = {}
+        self.xref_next = {}
         self._current_level = -1
         self._current_line = self
         self._parse(file)
@@ -224,7 +227,7 @@ class Gedcom(Node):
         self._current_line = e
 
     def _error(self,number,text):
-        error = "Gedcom format error on line " + unicode(number) + ': ' + text
+        error = "Gedcom format error on line " + str(number) + ': ' + text
         raise GedcomParseError(error)
 
     def getxref(self,tag=None):
@@ -253,10 +256,10 @@ class Gedcom(Node):
     def _print(self,file=None):
        if file != None:
           f = codecs.open( file, "w", "UTF-8" )
-          for e in self.line_list(): f.write( unicode(e) + "\n" )
+          for e in self.line_list(): f.write( str(e) + "\n" )
           f.close()
        else:
-          for e in self.line_list(): print( unicode(e) )
+          for e in self.line_list(): print( str(e) )
 
     def _assert(self,level=None):
        """

@@ -1,12 +1,11 @@
 name: docs
 
 # API documentation from docstrings (issue 10), built with pdoc
-# and published to GitHub Pages.  The module list is explicit:
-# the remaining legacy modules are excluded because they are
-# py3-broken (import.py, gedcom/mkrecords.py) or still execute
-# at import time as scripts (pyged.import) - see #24.  The
-# report drivers (mkreport, mktexline, mkline, mkgraph) are
-# proper modules since #29 and documented.
+# and published to GitHub Pages.  The module list is explicit.
+# The legacy modules of #24 are all resolved: report/bibtex.py
+# was deleted, the report drivers (see #29) and the text import
+# (importtext + gedcom/mkrecords) are proper py3 modules and are
+# documented here.
 #
 # One-time setup (owner): enable Pages with Source "GitHub
 # Actions" in the repository settings.
@@ -41,8 +40,10 @@ jobs:
           pyged.mkmarkdown pyged.reconstruct pyged.refresh
           pyged.relate pyged.integrity pyged.mkpatch
           pyged.mkreport pyged.mktexline pyged.mkline pyged.mkgraph
+          pyged.importtext
           pyged.gedcom.date pyged.gedcom.edit pyged.gedcom.errors
           pyged.gedcom.events pyged.gedcom.gedcom
+          pyged.gedcom.mkrecords
           pyged.gedcom.matches pyged.gedcom.media
           pyged.gedcom.notes pyged.gedcom.place
           pyged.gedcom.records pyged.gedcom.yamlged

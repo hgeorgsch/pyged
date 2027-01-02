@@ -253,7 +253,7 @@ class Line(Node):
 
     def gedcom(self):
         """ Return GEDCOM code for this line and all of its sub-lines """
-        result = self
+        result = str(self)
         for e in self.children_lines():
             result += '\n' + e.gedcom()
         return result
