@@ -92,7 +92,7 @@ class ReportTotals(unittest.TestCase):
                                 recursive=True)
             total = (mkmarkdown.STATS["written"]
                      + mkmarkdown.STATS["unchanged"])
-            # kilder.bib is a generated artifact counted like a page
+            # bibliography.bib is a generated artifact counted like a page
             self.assertEqual(total, len(mdfiles) + 1)
             self.assertEqual(mkmarkdown.STATS["written"], 0)
             self.assertEqual(os.stat(index).st_mtime_ns, before)
@@ -164,6 +164,15 @@ class QuartoDefaults(unittest.TestCase):
     def test_preview_nested_under_project(self):
         self.assertRegex(mkmarkdown.QUARTO_YML, r"(?m)^  preview:")
         self.assertNotRegex(mkmarkdown.QUARTO_YML, r"(?m)^preview:")
+
+    def test_defaults_carry_lang_and_bibliography(self):
+        # pyged writes only what it needs to write; the language
+        # and bibliography choices live in _quarto.yml (the
+        # user's to change), not in the pages
+        self.assertRegex(mkmarkdown.QUARTO_YML,
+                         r"(?m)^lang: nn$")
+        self.assertRegex(mkmarkdown.QUARTO_YML,
+                         r"(?m)^bibliography: bibliography\.bib$")
 
     def test_notice_for_misplaced_preview(self):
         # an existing user-owned file with a top-level preview key

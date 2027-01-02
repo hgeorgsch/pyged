@@ -2,7 +2,7 @@
 """Bibliography data for the vault's citation engine (issue 23).
 
 Quarto renders citations with citeproc; pyged only generates the
-data: `kilder.bib`, one entry per source record - the curated
+data: `bibliography.bib`, one entry per source record - the curated
 `_TEX` entry, or a clean `@misc` fallback built from the AUTH,
 TITL and PUBL fields.  The citation formatting itself belongs to
 the CSL engine, exactly as the TeX report pipeline (report.tex)

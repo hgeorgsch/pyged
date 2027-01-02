@@ -762,8 +762,6 @@ def person_page(g, ind, yrec, bodymap):
     out.append("title: " + yamlged.scalar(person_name(ind)
                                          + life_years(ind)))
     out.append(f"xref: {pref(x)}")
-    out.append("lang: nn")
-    out.append("bibliography: ../kilder.bib")
     if first:
         out.append("given: " + yamlged.scalar(first))
     if last:
@@ -919,8 +917,6 @@ def family_page(g, fam, yrec, bodymap):
     out = []
     out.append("---")
     out.append(f"xref: {pref(x)}")
-    out.append("lang: nn")
-    out.append("bibliography: ../kilder.bib")
     out.extend(fm_block(yrec))
     out.append("---")
     out.append("")
@@ -1128,6 +1124,10 @@ def write_quarto(outdir):
                   "Quarto sine eige ord (t.d. «Referansar»-"
                   "overskrifta) nynorske på heile nettstaden.",
                   file=sys.stderr)
+        if "bibliography:" not in old:
+            print('Note: legg til "bibliography: bibliography.bib" i '
+                  "_quarto.yml, elles renderer sitata bokstavleg "
+                  "([@S16]) i Kjelder-listene.", file=sys.stderr)
         if re.search(r"(?m)^preview:", old):
             print('Note: flytt "preview:" inn under "project:" i '
                   "_quarto.yml - på toppnivå ignorerer Quarto han "
@@ -1144,9 +1144,12 @@ QUARTO_YML = """\
 # Generert av pyged mkmarkdown; berre skrive når fila manglar.
 # Slett fila og kør mkmarkdown på nytt for å regenerere
 # standardoppsettet.  Endringar her blir aldri overskrivne.
-# Nynorsk språk: lokaliserer Quarto sine eige ord (t.d. søk,
-# «Referansar»-overskrifta) på alle sider.
+# Nynorsk språk: lokaliserer Quarto sine eigne ord (t.d. søk,
+# «Referansar»-overskrifta) på alle sider.  bibliography er
+# sitatmotoren sine data (mkmarkdown skriv bibliography.bib ved
+# sida av sidene).  Begge er forslag - endre fritt.
 lang: nn
+bibliography: bibliography.bib
 project:
   type: website
   # kopier dei stasjonerte mediafilene (mkmarkdown --media-dir) til
@@ -1208,7 +1211,7 @@ QUARTO_CSS = """\
 
 
 def write_bib(g, outdir):
-    """Write kilder.bib: one citation entry per source record.
+    """Write bibliography.bib: one citation entry per source record.
 
     Always regenerated in full, also on cluster renders - any
     page may cite any source, so a partial render must never
@@ -1216,7 +1219,7 @@ def write_bib(g, outdir):
     """
     srcs = unique_records(g, Source)
     text = "".join(bibdata.bib_entry(s) + "\n" for s in srcs)
-    write_text(os.path.join(outdir, "kilder.bib"), text)
+    write_text(os.path.join(outdir, "bibliography.bib"), text)
 
 
 def write_index(g, outdir, inds, fams, srcs):

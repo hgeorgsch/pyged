@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Bibliography data (#23): the kilder.bib generator (bibdata)
-and the citeproc citation calls in the Kjelder lists.
+"""Bibliography data (#23): the bibliography.bib generator
+(bibdata) and the citeproc citation calls in the Kjelder lists.
 
 The formatting itself belongs to Quarto's citation engine; these
 tests pin the data side - `_TEX` entries re-emitted with case
@@ -144,7 +144,7 @@ class KildeRef(unittest.TestCase):
 
 
 class VaultCitations(unittest.TestCase):
-    """The rendered vault: kilder.bib, front matter, Kjelder."""
+    """The rendered vault: bibliography.bib and the citation calls."""
 
     @classmethod
     def setUpClass(cls):
@@ -154,29 +154,31 @@ class VaultCitations(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, True)
 
-    def test_kilder_bib_written(self):
-        bib = read(self.vault, "kilder.bib")
+    def test_bibliography_bib_written(self):
+        bib = read(self.vault, "bibliography.bib")
         self.assertIn("@book{S2,", bib)
         self.assertIn("@misc{S1,", bib)
         self.assertIn("@misc{S3,", bib)
 
-    def test_person_page_cites_with_front_matter(self):
+    def test_person_page_cites_with_clean_front_matter(self):
         page = read(self.vault, "person/I1.md")
-        self.assertIn("bibliography: ../kilder.bib", page)
-        self.assertIn("lang: nn", page)
+        # the bibliography/lang config lives in _quarto.yml, not
+        # in the pages
+        self.assertNotIn("bibliography:", page)
+        self.assertNotIn("\nlang:", page)
         self.assertIn("- [S1](../source/S1.md) [@S1, page: 17]", page)
 
     def test_family_page_cites(self):
         page = read(self.vault, "family/F1.md")
-        self.assertIn("bibliography: ../kilder.bib", page)
+        self.assertNotIn("bibliography:", page)
         self.assertIn("- [S2](../source/S2.md) [@S2]", page)
 
     def test_second_render_is_stable(self):
-        before = read(self.vault, "kilder.bib")
+        before = read(self.vault, "bibliography.bib")
         with contextlib.redirect_stdout(io.StringIO()):
             mkmarkdown.main([self.gpath, "-o", self.vault,
                              "--media-dir", "none"])
-        self.assertEqual(read(self.vault, "kilder.bib"), before)
+        self.assertEqual(read(self.vault, "bibliography.bib"), before)
 
 
 if __name__ == "__main__":
