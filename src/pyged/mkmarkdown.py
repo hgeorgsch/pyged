@@ -22,6 +22,7 @@ import re
 import sys
 from urllib.parse import quote
 
+from . import bibdata
 from . import media as mediastore
 from .gedcom import Gedcom
 from .gedcom import yamlged
@@ -121,19 +122,18 @@ def slink(sour, page=None):
 
 
 def kilde_ref(sour, page=None):
-    """Full reference line(s) for the Kjelder list (issue 23).
+    """Reference line(s) for the Kjelder list (issue 23).
 
-    The bare hyperlink says nothing to a reader, so the source's
-    TITL follows inline, in italics; the page reference keeps its
-    place after the link.  Returns markdown lines (the list item
-    plus wrapped continuations).
+    The item keeps the hyperlink for navigation and adds a
+    citeproc citation call, `[@S16, page 32]`, so Quarto's CSL
+    engine renders the full citation details inline (and the
+    complete reference at the page bottom).  Returns markdown
+    lines (the list item plus wrapped continuations).
     """
-    link = slink(sour, page)
-    t = sour.children_single_tag("TITL")
-    title = t.value().strip() if (t is not None and t.value()) else None
-    if not title:
-        return [f"- {link}"]
-    return wrap_disp(f"- {link} — *{title}*", cont="  ")
+    key = pref(sour.xref())
+    link = f"[{key}](../source/{key}.md)"
+    cite = f"[@{key}, {page}]" if page else f"[@{key}]"
+    return wrap_disp(f"- {link} {cite}", cont="  ")
 
 
 # ------------------------------------------------------------- citations
@@ -687,6 +687,8 @@ def person_page(g, ind, yrec, bodymap):
     out.append("title: " + yamlged.scalar(person_name(ind)
                                          + life_years(ind)))
     out.append(f"xref: {pref(x)}")
+    out.append("lang: nn")
+    out.append("bibliography: ../kilder.bib")
     if first:
         out.append("given: " + yamlged.scalar(first))
     if last:
@@ -842,6 +844,8 @@ def family_page(g, fam, yrec, bodymap):
     out = []
     out.append("---")
     out.append(f"xref: {pref(x)}")
+    out.append("lang: nn")
+    out.append("bibliography: ../kilder.bib")
     out.extend(fm_block(yrec))
     out.append("---")
     out.append("")
@@ -1038,11 +1042,17 @@ def write_quarto(outdir):
         print("_quarto.yml skrive (endre fritt; blir ikkje overskriven)")
     else:
         with open(p, encoding="utf-8") as f:
-            if "media-files" not in f.read():
-                print('Note: legg til "resources: media-files" under '
-                      '"project:" i _quarto.yml, så kopierer Quarto '
-                      "dei stasjonerte mediafilene til nettstaden.",
-                      file=sys.stderr)
+            old = f.read()
+        if "media-files" not in old:
+            print('Note: legg til "resources: media-files" under '
+                  '"project:" i _quarto.yml, så kopierer Quarto '
+                  "dei stasjonerte mediafilene til nettstaden.",
+                  file=sys.stderr)
+        if "\nlang:" not in old:
+            print('Note: legg til "lang: nn" i _quarto.yml, så blir '
+                  "Quarto sine eige ord (t.d. «Referansar»-"
+                  "overskrifta) nynorske på heile nettstaden.",
+                  file=sys.stderr)
     p = os.path.join(outdir, "quarto.css")
     if not os.path.exists(p):
         with open(p, "w", encoding="utf-8") as f:
@@ -1054,6 +1064,9 @@ QUARTO_YML = """\
 # Generert av pyged mkmarkdown; berre skrive når fila manglar.
 # Slett fila og kør mkmarkdown på nytt for å regenerere
 # standardoppsettet.  Endringar her blir aldri overskrivne.
+# Nynorsk språk: lokaliserer Quarto sine eige ord (t.d. søk,
+# «Referansar»-overskrifta) på alle sider.
+lang: nn
 project:
   type: website
   # kopier dei stasjonerte mediafilene (mkmarkdown --media-dir) til
@@ -1110,6 +1123,18 @@ QUARTO_CSS = """\
   padding: 0.4em 1em;
 }
 """
+
+
+def write_bib(g, outdir):
+    """Write kilder.bib: one citation entry per source record.
+
+    Always regenerated in full, also on cluster renders - any
+    page may cite any source, so a partial render must never
+    shrink the bibliography.
+    """
+    srcs = unique_records(g, Source)
+    text = "".join(bibdata.bib_entry(s) + "\n" for s in srcs)
+    write_text(os.path.join(outdir, "kilder.bib"), text)
 
 
 def write_index(g, outdir, inds, fams, srcs):
@@ -1387,6 +1412,7 @@ def render_vault(g, yhead, yrecs, outdir, only=None):
         p = os.path.join(outdir, "source", pref(s.xref()) + ".md")
         write_page(p, source_page(g, s, yrec, bodymap,
                                   citing=citing.get(s.xref())))
+    write_bib(g, outdir)
 
     if not only:
         for sub, rtype, label in (("note", "NOTE", "Notat"),

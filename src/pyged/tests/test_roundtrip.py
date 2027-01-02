@@ -90,7 +90,8 @@ class ReportTotals(unittest.TestCase):
                                 recursive=True)
             total = (mkmarkdown.STATS["written"]
                      + mkmarkdown.STATS["unchanged"])
-            self.assertEqual(total, len(mdfiles))
+            # kilder.bib is a generated artifact counted like a page
+            self.assertEqual(total, len(mdfiles) + 1)
             self.assertEqual(mkmarkdown.STATS["written"], 0)
             self.assertEqual(os.stat(index).st_mtime_ns, before)
         finally:
@@ -243,18 +244,16 @@ class InlineCitations(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, True)
 
-    def test_person_kilder_has_title(self):
+    def test_person_kilder_cites(self):
         page = open(os.path.join(self.vault, "person", "I1.md"),
                     encoding="utf-8").read()
         self.assertIn("## Kjelder", page)
-        self.assertIn("- [S1](../source/S1.md) — *Test source*",
-                      page)
+        self.assertIn("- [S1](../source/S1.md) [@S1]", page)
 
     def test_family_kilder_keeps_page_ref(self):
         page = open(os.path.join(self.vault, "family", "F1.md"),
                     encoding="utf-8").read()
-        self.assertIn("- [S1](../source/S1.md), 42 — *Test source*",
-                      page)
+        self.assertIn("- [S1](../source/S1.md) [@S1, 42]", page)
 
     def test_mirror(self):
         vault_text = yamlged.emit_gedcom(self.head, self.records)

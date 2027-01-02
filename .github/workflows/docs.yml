@@ -37,6 +37,7 @@ jobs:
       - name: Build API documentation
         run: >
           PYTHONPATH=src pdoc
+          pyged.bibdata
           pyged.mkmarkdown pyged.reconstruct pyged.refresh
           pyged.relate pyged.integrity pyged.mkpatch
           pyged.mkreport pyged.mktexline pyged.mkline pyged.mkgraph

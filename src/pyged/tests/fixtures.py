@@ -174,6 +174,43 @@ REPORT_GED = TINY_GED.replace(
 )
 
 
+# A citation fixture for the vault (#23): record-level sources on
+# the person (plain fields, with page) and the family (_TEX
+# entry), plus fallback-field and corporate-author sources in
+# the bibliography.
+CITE_GED = TINY_GED.replace(
+    "1 FAMS @F1@\r\n1 NOTE @N1@\r\n0 @I2@",
+    "1 FAMS @F1@\r\n1 SOUR @S1@\r\n2 PAGE page: 17\r\n"
+    "1 NOTE @N1@\r\n0 @I2@", 1
+).replace(
+    "0 @F1@ FAM\r\n1 HUSB @I2@",
+    "0 @F1@ FAM\r\n1 SOUR @S2@\r\n1 HUSB @I2@", 1
+).replace(
+    "0 TRLR",
+    "0 @S2@ SOUR\r\n"
+    "1 TITL Test Book\r\n"
+    "1 _TEX book{S2,\r\n"
+    "2 CONT     author = {A. Author},\r\n"
+    "2 CONT      title = {Test Book},\r\n"
+    "2 CONT       year = 2020,\r\n"
+    "2 CONT }\r\n"
+    "0 @S3@ SOUR\r\n"
+    "1 TITL Test Side\r\n"
+    "1 AUTH C. Author\r\n"
+    "1 PUBL Some publication.\r\n"
+    "0 @S4@ SOUR\r\n"
+    "1 TITL Broken entry\r\n"
+    "1 _TEX oops{S4}\r\n"
+    "0 @S5@ SOUR\r\n"
+    "1 TITL Yearless Book\r\n"
+    "1 PUBL 1930\r\n"
+    "1 _TEX book{S5,\r\n"
+    "2 CONT      title = {Yearless Book},\r\n"
+    "2 CONT }\r\n"
+    "0 TRLR"
+)
+
+
 # Scratch directory for test artifacts: /tmp/opencode when it
 # exists (the local sandbox), else the system default (CI runners).
 SCRATCH = "/tmp/opencode" if os.path.isdir("/tmp/opencode") else None

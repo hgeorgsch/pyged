@@ -72,6 +72,16 @@ python3 -m pyged.mkmarkdown webtrees/hgs.ged -o markdown \
     --media-dir webtrees/media      # the default
 ```
 
+The «Kjelder» sections cite through Quarto's citation engine:
+each rendering writes `kilder.bib` next to the pages (one entry
+per source - the curated `_TEX` entry, or a clean fallback built
+from AUTH/TITL/PUBL) and the person/family pages carry
+`bibliography` and `lang: nn` in their front matter, so Quarto
+renders the full citation detail inline and appends a
+«Referansar» section per page.  No `_quarto.yml` configuration
+is needed for it; a user-owned copy only wants `lang: nn` for
+the site chrome (mkmarkdown prints a note when it is missing).
+
 `refresh` is the day-to-day command: it loads the vault, applies
 hand edits (front matter, note bodies, inline shared-note
 copies), reconciles every INDI-FAM link (establishment and
