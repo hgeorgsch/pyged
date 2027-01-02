@@ -84,6 +84,11 @@ class DatePages(unittest.TestCase):
         self.assertIn("frå mars 1938", b)
         self.assertNotIn("FROM MAR", b)
 
+    def test_occupation_renders_employer(self):
+        # #34: the AGNC child joins the occupation line
+        b = self.body("person/I4.md")
+        self.assertIn("Yrke: montør ved BMV: frå mars 1938", b)
+
 
 if __name__ == "__main__":
     unittest.main()
