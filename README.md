@@ -215,6 +215,14 @@ preview` (crashes twice, then serves fine on the third run);
 retry the preview command when it dies during "Preparing to
 preview".
 
+One known, benign warning: `Invalid URI ... Saksk%F8bing ... in
+attribute 'href'`.  The gravminderegistrering.dk record (media
+M146, source S658) is stored with Latin-1 percent-escapes (%F8 =
+ø), which the 2011-era server requires - the UTF-8 form (%C3%B8)
+returns HTTP 500.  WHATWG URL rules reject the stored form, so
+Quarto's validator warns; browsers are lenient and the link
+works.  Do not "fix" the URL.
+
 ## Text import
 
 Bulk data entry from simple text formats (issue #24) - for the
