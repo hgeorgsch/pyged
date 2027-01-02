@@ -154,6 +154,49 @@ class FenceScan(unittest.TestCase):
         self.assertIn("::: {.callout}", err)
 
 
+class PointerMapping(unittest.TestCase):
+    """#33: front-matter pointers are written %%key%%.
+
+    Pandoc parses @key@-shaped strings as citations, so record
+    mirrors written for renderers must not carry them: yaml_value
+    maps pointers at the YAML boundary, gedcom_value maps them
+    back - and old-style hand-written @key@ values still parse.
+    """
+
+    def test_pointer_emission_and_roundtrip(self):
+        s = yamlged.scalar("@I30@")
+        self.assertEqual(s, '"%%I30%%"')
+        self.assertEqual(yamlged.parse_scalar_inline(s), "@I30@")
+
+    def test_non_pointers_unchanged(self):
+        for v in ("Oddvar /Schaathun/", "victor@sinside.net",
+                  "page: 17", "50%", "@"):
+            self.assertEqual(
+                yamlged.parse_scalar_inline(yamlged.scalar(v)), v)
+
+    def test_percent_text_is_not_reversed(self):
+        # inner must be letter-first: a genuine %%50%% text value
+        # cannot collide with the pointer mapping
+        self.assertEqual(
+            yamlged.parse_scalar_inline(yamlged.scalar("%%50%%")),
+            "%%50%%")
+
+    def test_old_style_pointer_still_parses(self):
+        self.assertEqual(
+            yamlged.parse_scalar_inline('"@I30@"'), "@I30@")
+
+    def test_record_frontmatter_maps_pointers(self):
+        rec = ("INDI", "",
+               [("FAMS", "@F1@", []), ("NOTE", "@N1@", [])])
+        fm = "\n".join(yamlged.record_frontmatter("@I1@", rec))
+        self.assertNotIn("@F1@", fm)
+        self.assertIn('"%%F1%%"', fm)
+        # and the parse restores the GEDCOM pointers
+        parsed = yamlged.parse_frontmatter(fm)
+        values = [v for tag, v, _ in parsed["record"]]
+        self.assertEqual(values, ["@F1@", "@N1@"])
+
+
 class QuartoDefaults(unittest.TestCase):
     """The generated _quarto.yml: preview must nest under project.
 

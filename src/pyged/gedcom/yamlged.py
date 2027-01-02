@@ -189,8 +189,35 @@ def _plain(s):
     return True
 
 
+_PTR_RE = re.compile(r"@([A-Za-z][A-Za-z0-9_]*)@")
+_YAML_PTR_RE = re.compile(r"%%([A-Za-z][A-Za-z0-9_]*)%%")
+
+
+def yaml_value(s):
+    """Map a GEDCOM pointer to its vault YAML form (issue 33).
+
+    Pandoc parses `@key@`-shaped strings as citations, so front
+    matter written for renderers must not carry them: pointers
+    are written as `%%key%%` and mapped back on parse.  Values
+    that are not whole pointers pass through unchanged.
+    """
+    m = _PTR_RE.fullmatch(s)
+    return f"%%{m.group(1)}%%" if m else s
+
+
+def gedcom_value(s):
+    """Inverse of yaml_value(): `%%key%%` back to `@key@`.
+
+    Values written by hand in the old form (`@key@`) are already
+    valid pointers and pass through unchanged.
+    """
+    m = _YAML_PTR_RE.fullmatch(s)
+    return f"@{m.group(1)}@" if m else s
+
+
 def scalar(s):
     """Emit a single-line YAML scalar (newlines escaped)."""
+    s = yaml_value(s)
     if _plain(s):
         return s
     return ('"' + s.replace("\\", "\\\\").replace('"', '\\"')
@@ -209,7 +236,11 @@ def scalar_multiline(s):
 
 
 def parse_scalar_inline(s):
-    """Parse a single-line YAML scalar as written by scalar()."""
+    """Parse a single-line YAML scalar as written by scalar().
+
+    The inverse of scalar(), including the pointer mapping:
+    `%%key%%` values come back as GEDCOM pointers `@key@`.
+    """
     if s.startswith('"'):
         assert s.endswith('"'), "unterminated string: %r" % s
         body = s[1:-1]
@@ -229,8 +260,8 @@ def parse_scalar_inline(s):
             else:
                 out.append(c)
                 i += 1
-        return "".join(out)
-    return s
+        return gedcom_value("".join(out))
+    return gedcom_value(s)
 
 
 # ------------------------------------------------------------- wrapping

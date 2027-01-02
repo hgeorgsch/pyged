@@ -25,7 +25,12 @@ one database, and editing either must stay lossless.  "Faithful"
 is defined operationally and enforced by proofs, not by intention:
 
 1. **No model conversion** - a page's YAML front matter *is* the
-   GEDCOM record, order-preserving and duplicate-safe.
+   GEDCOM record, order-preserving and duplicate-safe.  One
+   syntactic mapping: GEDCOM pointers are written `%%key%%`
+   (`yamlged.yaml_value`/`gedcom_value` at the YAML boundary),
+   because pandoc parses `@key@`-shaped strings as citations -
+   the mapping is symmetric, hand-written `@key@` still parses,
+   and the reconstruction proofs cover it.
 2. **No silent loss or normalization** - record ordering, dialect
    and custom tags ride through verbatim; nothing is "tidied".
 3. **Byte-exact reconstruction** - `reconstruct --check` proves
@@ -237,17 +242,10 @@ returns HTTP 500.  WHATWG URL rules reject the stored form, so
 Quarto's validator warns; browsers are lenient and the link
 works.  Do not "fix" the URL.
 
-A second known, benign class: `Citeproc: citation F120 not
-found` (and every other xref-looking front-matter value).  Pandoc
-parses YAML front-matter values as markdown, so the record
-mirror's `"@F13@"` xrefs look like citation keys, and citeproc -
-which runs before any filter - warns for each one on every page
-with a bibliography.  On the real master this is roughly 12,000
-warning lines per render; the rendered output is correct.  The
-warnings cannot be silenced from the pages (see pyged issue #33
-and upstream quarto-dev/quarto-cli#15605, where Quarto fixed the
-same for book-level metadata in 1.9); accept them until the
-upstream fix lands.
+(The `Citeproc: citation ... not found` warning class described
+here earlier is gone: front-matter pointers are now written
+`%%key%%`, so pandoc never sees citation-shaped values - see the
+design section and issue #33.)
 
 ## Text import
 
